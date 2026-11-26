@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.24;
+
+/**
+ * @title IRewardSystem
+ * @notice Frozen Day-1 interface for Project 7: SoulBadge (Vertical Module Split).
+ * @dev Shared contract boundary across all 3 vertical modules:
+ *      - Module A (Member 1): contracts/PointsEngine.sol — RBAC, soulbound points, events, auto-tiers
+ *      - Module B (Member 2): contracts/BadgeRegistry.sol — hashed badge registry & verification
+ *      - Module C (Member 3): contracts/RewardSystem.sol — batch CSV issuance
+ */
+interface IRewardSystem {
+    // =========================================================================
+    // Enums & Structs
+    // =========================================================================
+
+    enum Tier {
+        NONE,
+        BRONZE,
+        SILVER,
+        GOLD
+    }
+
+    enum BadgeKind {
+        EVENT,
+        TIER
+    }
+
+    struct Event {
+        uint256 eventId;
+        string name;
+        uint256 pointReward;
+        bool active;
+        address creator;
+        uint256 createdAt;
+    }
+
+    struct Badge {
+        uint256 badgeId;
+        address recipient;
+        address issuer;
+        uint256 eventId; // 0 for auto-minted tier badges
+        bytes32 metadataHash; // keccak256 of salted off-chain JSON (zero PII on-chain)
+        uint256 issuedAt;
+        BadgeKind kind;
+        Tier tier;
+    }
+
+    struct TierThresholds {
+        uint256 bronze;
+        uint256 silver;
+        uint256 gold;
+    }
+
+    // =========================================================================
+    // Custom Errors
+    // =========================================================================
+
+    error UnauthorizedAdmin(address caller);
+    error UnauthorizedIssuer(address caller);
+    error SoulboundNonTransferable();
+    error ZeroAddress();
+    error EmptyEventName();
+    error InvalidPointReward();
+    error EventNotFound(uint256 eventId);
+    error EventInactive(uint256 eventId);
+    error AlreadyClaimed(address student, uint256 eventId);
+    error InvalidMetadataHash();
+    error DuplicateBadge(address student, uint256 eventId, bytes32 metadataHash);
+    error BadgeNotFound(uint256 badgeId);
+    error EmptyBatch();
+    error BatchTooLarge(uint256 provided, uint256 maxAllowed);
+    error ArrayLengthMismatch(uint256 studentsLength, uint256 hashesLength);
+    error DuplicateStudentInBatch(address student);
+    error InvalidTierThresholds(uint256 bronze, uint256 silver, uint256 gold);
+
+    // =========================================================================
+    // Events
+    // =========================================================================
+
+    event IssuerAdded(address indexed issuer, address indexed admin);
+    event IssuerRemoved(address indexed issuer, address indexed admin);
+
+    event EventRegistered(
+        uint256 indexed eventId,
+        string name,
+        uint256 pointReward,
+        address indexed creator,
+        uint256 timestamp
+    );
+
+    event EventStatusUpdated(
+        uint256 indexed eventId,
+        bool active,
+        address indexed updatedBy
+    );
+
+    event PointsAwarded(
+        address indexed student,
+        uint256 indexed eventId,
+        uint256 amount,
+        address indexed issuer,
+        uint256 timestamp
+    );
+
+    event TierThresholdsUpdated(
+        uint256 bronze,
+        uint256 silver,
+        uint256 gold,
+        address indexed admin
+    );
+
+    event TierBadgeMinted(
+        address indexed student,
+        uint256 indexed badgeId,
+        Tier tier,
+        uint256 timestamp
+    );
+
+    event BadgeIssued(
+        uint256 indexed badgeId,
+        address indexed recipient,
+        address indexed issuer,
+        uint256 eventId,
+        bytes32 metadataHash,
+        BadgeKind kind,
+        Tier tier,
+        uint256 issuedAt
+    );
+
+    event BatchPointsAwarded(
+        uint256 indexed eventId,
+        address indexed issuer,
+        uint256 count,
+        uint256 timestamp
+    );
+
+    event BatchBadgesIssued(
+        uint256 indexed eventId,
+        address indexed issuer,
+        uint256 count,
+        uint256 timestamp
+    );
+
+    // =========================================================================
+    // Shared Role Constants & Queries
+    // =========================================================================
+
+    function ADMIN_ROLE() external view returns (bytes32);
+
+    function ISSUER_ROLE() external view returns (bytes32);
+
+    function MAX_BATCH_SIZE() external view returns (uint256);
+
+    function isAdmin(address account) external view returns (bool);
+
+    function isIssuer(address account) external view returns (bool);
+
+    // =========================================================================
+    // Module A (Member 1): RBAC, Events & Soulbound Points
+    // =========================================================================
+
+    function addIssuer(address account) external;
+
+    function removeIssuer(address account) external;
+
+    function setTierThresholds(uint256 bronze, uint256 silver, uint256 gold) external;
+
+    function getTierThresholds() external view returns (TierThresholds memory);
+
+    function registerEvent(string calldata name, uint256 pointReward) external returns (uint256 eventId);
+
+    function setEventActive(uint256 eventId, bool active) external;
+
+    function awardPoints(address student, uint256 eventId) external;
+
+    function getEvent(uint256 eventId) external view returns (Event memory);
+
+    function getAllEvents() external view returns (Event[] memory);
+
+    function eventCount() external view returns (uint256);
+
+    function hasClaimed(uint256 eventId, address student) external view returns (bool);
+
+    function hasEarnedTier(address student, Tier tier) external view returns (bool);
+
+    function getStudentHighestTier(address student) external view returns (Tier);
+
+    // =========================================================================
+    // Module B (Member 2): Hashed Badge Registry & Verification
+    // =========================================================================
+
+    function issueBadge(
+        address student,
+        uint256 eventId,
+        bytes32 metadataHash
+    ) external returns (uint256 badgeId);
+
+    function verifyBadgeHash(uint256 badgeId, bytes32 candidateHash) external view returns (bool);
+
+    function getBadge(uint256 badgeId) external view returns (Badge memory);
+
+    function getStudentBadges(address student) external view returns (Badge[] memory);
+
+    function badgeCount() external view returns (uint256);
+
+    // =========================================================================
+    // Module C (Member 3): Batch Issuance
+    // =========================================================================
+
+    function batchAwardPoints(address[] calldata students, uint256 eventId) external;
+
+    function batchIssueBadges(
+        address[] calldata students,
+        uint256 eventId,
+        bytes32[] calldata hashes
+    ) external returns (uint256[] memory badgeIds);
+}
