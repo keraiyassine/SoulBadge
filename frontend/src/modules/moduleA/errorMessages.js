@@ -13,6 +13,10 @@ const ERROR_MESSAGES = {
   EventInactive: "This event is currently inactive and cannot accept awards.",
   AlreadyClaimed: "This student has already claimed points for this event.",
   InvalidTierThresholds: "Tier thresholds must satisfy: 0 < Bronze < Silver < Gold.",
+  // Module B
+  InvalidMetadataHash: "The certificate hash cannot be empty.",
+  DuplicateBadge: "This student already has a badge for this event, or this certificate hash was already used.",
+  BadgeNotFound: "No badge exists with this ID.",
 };
 
 export function formatContractError(err, contract) {

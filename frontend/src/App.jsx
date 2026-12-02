@@ -3,9 +3,15 @@ import { useWeb3 } from "./context/Web3Context.jsx";
 import StudentPointsDashboard from "./modules/moduleA/StudentPointsDashboard.jsx";
 import IssuerConsole from "./modules/moduleA/IssuerConsole.jsx";
 import AdminConsole from "./modules/moduleA/AdminConsole.jsx";
-import ModuleBPlaceholder from "./modules/moduleB/ModuleBPlaceholder.jsx";
+import BadgeGallery from "./modules/moduleB/BadgeGallery.jsx";
+import IssueBadgeForm from "./modules/moduleB/IssueBadgeForm.jsx";
+import PublicVerifier from "./modules/moduleB/PublicVerifier.jsx";
 import ModuleCPlaceholder from "./modules/moduleC/ModuleCPlaceholder.jsx";
 import "./modules/moduleA/moduleA.css";
+import "./modules/moduleB/moduleB.css";
+
+// QR links open the app as ?verify=<badgeId>
+const VERIFY_PARAM = new URLSearchParams(window.location.search).get("verify") || "";
 
 export default function App() {
   const {
@@ -19,13 +25,14 @@ export default function App() {
     contractAddress,
   } = useWeb3();
 
-  const [activeTab, setActiveTab] = useState("dashboard");
+  const [activeTab, setActiveTab] = useState(VERIFY_PARAM ? "verify" : "dashboard");
   const [events, setEvents] = useState([]);
   const [thresholds, setThresholds] = useState({ bronze: 100, silver: 300, gold: 600 });
   const [refreshKey, setRefreshKey] = useState(0);
 
   // Automatically land on the most relevant workspace when a wallet connects
   useEffect(() => {
+    if (VERIFY_PARAM && !account) return;
     if (roles.isAdmin) setActiveTab("admin");
     else if (roles.isIssuer) setActiveTab("issuer");
     else if (account) setActiveTab("dashboard");
@@ -165,13 +172,14 @@ export default function App() {
           {activeTab === "dashboard" && (
             <div className="ma-stack">
               <StudentPointsDashboard thresholds={thresholds} refreshKey={refreshKey} />
-              <ModuleBPlaceholder mode="gallery" />
+              <BadgeGallery events={events} refreshKey={refreshKey} />
             </div>
           )}
 
           {activeTab === "issuer" && (
             <div className="ma-stack">
               <IssuerConsole events={events} onRefresh={triggerRefresh} />
+              <IssueBadgeForm events={events} onRefresh={triggerRefresh} />
               <ModuleCPlaceholder mode="batch" />
             </div>
           )}
@@ -180,7 +188,7 @@ export default function App() {
             <AdminConsole thresholds={thresholds} onRefresh={triggerRefresh} />
           )}
 
-          {activeTab === "verify" && <ModuleBPlaceholder mode="verifier" />}
+          {activeTab === "verify" && <PublicVerifier events={events} initialBadgeId={VERIFY_PARAM} />}
 
           {activeTab === "activity" && <ModuleCPlaceholder mode="timeline" />}
         </main>
