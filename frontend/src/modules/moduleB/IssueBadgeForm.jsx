@@ -1,84 +1,72 @@
 import React, { useState } from "react";
 import { ethers } from "ethers";
-import { Download, FileBadge2, Loader2 } from "lucide-react";
 import { useWeb3 } from "../../context/Web3Context.jsx";
-import { formatContractError } from "../../utils/contractErrors.js";
-import { Status } from "../../components/ui.jsx";
+import { Panel, Spinner, useTx } from "../../components/ui.jsx";
 import { createCertificate, downloadCertificate } from "./certificate.js";
 import { badgeIdsFromReceipt, saveCertificates } from "./badgeUtils.js";
 
 const EMPTY = { wallet: "", studentId: "", fullName: "", eventId: "" };
 
 export default function IssueBadgeForm({ events, onRefresh }) {
-  const { writeContract, contractAddress, expectedChainId } = useWeb3();
+  const { contractAddress, expectedChainId } = useWeb3();
+  const { run, pending, note, setNote } = useTx();
   const [form, setForm] = useState(EMPTY);
-  const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState(null);
   const [last, setLast] = useState(null);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
-  async function submit(e) {
+  function submit(e) {
     e.preventDefault();
-    setLast(null);
-    if (!writeContract) return setStatus({ type: "error", text: "Connect an issuer wallet first." });
-    if (!ethers.isAddress(form.wallet.trim())) return setStatus({ type: "error", text: "Enter a valid wallet address." });
-
-    setPending(true);
-    setStatus(null);
+    if (!ethers.isAddress(form.wallet.trim())) return setNote({ type: "error", text: "That wallet address is not valid." });
+    const wallet = ethers.getAddress(form.wallet.trim());
+    const event = events.find((x) => String(x.eventId) === form.eventId);
+    let built;
     try {
-      const wallet = ethers.getAddress(form.wallet.trim());
-      const event = events.find((x) => String(x.eventId) === form.eventId);
-      const { certificate, metadataHash } = createCertificate({ ...form, eventName: event?.name, recipient: wallet });
-      const receipt = await (await writeContract.issueBadge(wallet, BigInt(form.eventId), metadataHash)).wait();
-      const [badgeId] = badgeIdsFromReceipt(receipt, writeContract);
+      built = createCertificate({ ...form, eventName: event?.name, recipient: wallet });
+    } catch {
+      return setNote({ type: "error", text: "Name and student ID cannot be empty." });
+    }
+    const { certificate, metadataHash } = built;
+
+    run((c) => c.issueBadge(wallet, BigInt(form.eventId), metadataHash), (receipt, c) => {
+      const [badgeId] = badgeIdsFromReceipt(receipt, c);
       const cert = { ...certificate, badgeId, contract: contractAddress, chainId: expectedChainId };
       saveCertificates([cert]);
       downloadCertificate(cert);
       setLast(cert);
       setForm(EMPTY);
-      setStatus({ type: "success", text: `Badge #${badgeId} issued. Send the downloaded certificate to the student.` });
       onRefresh?.();
-    } catch (err) {
-      setStatus({ type: "error", text: err.message?.includes("required") ? err.message : formatContractError(err, writeContract) });
-    } finally {
-      setPending(false);
-    }
+      return `Certificate #${badgeId} issued. The file was downloaded: send it to ${cert.fullName}.`;
+    });
   }
 
   return (
-    <section className="card">
-      <div className="card-head"><h3><FileBadge2 size={18} />Issue a certificate</h3></div>
-      <p className="sub">Personal data stays in the certificate file. Only its fingerprint goes on-chain.</p>
-      <form className="form" onSubmit={submit}>
-        <Status value={status} />
-        <label className="label">Student wallet
-          <input className="input" value={form.wallet} onChange={set("wallet")} placeholder="0x..." required disabled={pending} />
-        </label>
-        <div className="grid" style={{ gridTemplateColumns: "1fr 1.6fr" }}>
-          <label className="label">Student ID
-            <input className="input" value={form.studentId} onChange={set("studentId")} required disabled={pending} />
-          </label>
-          <label className="label">Full name
+    <Panel title="Certificate" action={last && <button className="link small" onClick={() => downloadCertificate(last)}>Download last file again</button>}>
+      <form style={{ display: "flex", flexDirection: "column", gap: 14 }} onSubmit={submit}>
+        {note}
+        <div className="field-row">
+          <label className="field">Full name
             <input className="input" value={form.fullName} onChange={set("fullName")} required disabled={pending} />
           </label>
+          <label className="field">Student ID
+            <input className="input" value={form.studentId} onChange={set("studentId")} required disabled={pending} />
+          </label>
         </div>
-        <label className="label">Event
-          <select className="input" value={form.eventId} onChange={set("eventId")} required disabled={pending}>
-            <option value="">Select an event</option>
-            {events.filter((e) => e.active).map((e) => <option key={e.eventId} value={e.eventId}>{e.name}</option>)}
-          </select>
-        </label>
-        <div className="row">
-          <button className="btn" disabled={pending}>
-            {pending ? <Loader2 size={16} className="spin" /> : <FileBadge2 size={16} />}Issue certificate
-          </button>
-          {last && (
-            <button type="button" className="btn btn-ghost" onClick={() => downloadCertificate(last)}>
-              <Download size={16} />Download again
-            </button>
-          )}
+        <div className="field-row">
+          <label className="field">Wallet
+            <input className="input mono" value={form.wallet} onChange={set("wallet")} placeholder="0x…" required disabled={pending} />
+          </label>
+          <label className="field">Event
+            <select className="input" value={form.eventId} onChange={set("eventId")} required disabled={pending}>
+              <option value="">Choose…</option>
+              {events.filter((e) => e.active).map((e) => <option key={e.eventId} value={e.eventId}>{e.name}</option>)}
+            </select>
+          </label>
+        </div>
+        <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+          <button className="btn" disabled={pending}>{pending && <Spinner />}Issue certificate</button>
+          <span className="muted small">The name and ID stay in the file. The blockchain only keeps its fingerprint.</span>
         </div>
       </form>
-    </section>
+    </Panel>
   );
 }

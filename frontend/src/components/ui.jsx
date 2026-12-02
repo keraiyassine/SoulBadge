@@ -1,61 +1,102 @@
 import React, { useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Copy, Info, XCircle } from "lucide-react";
+import { AlertCircle, Check, CheckCircle2, Copy, Info, Loader2 } from "lucide-react";
+import { useWeb3 } from "../context/Web3Context.jsx";
+import { formatContractError } from "../utils/contractErrors.js";
 
-const ALERT_ICONS = { success: CheckCircle2, error: XCircle, warning: AlertTriangle, info: Info };
+const NOTE_ICONS = { error: AlertCircle, success: CheckCircle2, warning: AlertCircle, info: Info };
 
-export function Alert({ type = "info", children, action }) {
-  const Icon = ALERT_ICONS[type] || Info;
+export function Note({ type = "info", children, action }) {
+  const Icon = NOTE_ICONS[type];
   return (
-    <div className={`alert alert-${type}`}>
-      <Icon size={18} />
-      <div className="alert-body">{children}</div>
+    <div className={`note note-${type}`}>
+      <Icon size={16} />
+      <div>{children}</div>
       {action}
     </div>
   );
 }
 
+export function Panel({ title, action, children, flush }) {
+  return (
+    <section className="panel">
+      {title && (
+        <div className="panel-head">
+          <h2>{title}</h2>
+          {action}
+        </div>
+      )}
+      {flush ? children : <div className="panel-body">{children}</div>}
+    </section>
+  );
+}
+
+export const short = (a) => (a ? `${a.slice(0, 6)}…${a.slice(-4)}` : "");
+
 export function Avatar({ address, large }) {
-  const seed = parseInt((address || "0x0").slice(2, 10), 16) || 0;
-  const a = seed % 360;
-  const b = (a + 140) % 360;
+  const n = parseInt((address || "0x0").slice(2, 10), 16) || 0;
+  const h1 = n % 360;
+  const h2 = (h1 + 50 + (n % 80)) % 360;
   return (
     <span
       className={`avatar ${large ? "avatar-lg" : ""}`}
-      style={{ background: `conic-gradient(from ${seed % 90}deg, hsl(${a} 75% 55%), hsl(${b} 80% 60%), hsl(${a} 75% 55%))` }}
+      style={{ background: `linear-gradient(${n % 180}deg, hsl(${h1} 55% 52%), hsl(${h2} 60% 62%))` }}
     />
   );
 }
 
-export const short = (a) => (a ? `${a.slice(0, 6)}...${a.slice(-4)}` : "");
-
 export function Address({ value, full }) {
   const [copied, setCopied] = useState(false);
-  const copy = () => {
-    navigator.clipboard?.writeText(value);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1200);
-  };
+  if (!value) return null;
   return (
-    <span className="row" style={{ gap: 4, display: "inline-flex" }}>
+    <span style={{ display: "inline-flex", alignItems: "center", gap: 2 }}>
       <code title={value}>{full ? value : short(value)}</code>
-      <button type="button" className="icon-btn" onClick={copy} title="Copy">
-        {copied ? <Check size={14} /> : <Copy size={14} />}
+      <button
+        type="button"
+        className="icon-btn"
+        title="Copy address"
+        onClick={() => {
+          navigator.clipboard?.writeText(value);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 1000);
+        }}
+      >
+        {copied ? <Check size={13} /> : <Copy size={13} />}
       </button>
     </span>
   );
 }
 
-export function Empty({ icon: Icon, title, children }) {
+export function Modal({ onClose, children }) {
   return (
-    <div className="empty">
-      {Icon && <Icon size={36} strokeWidth={1.5} />}
-      <strong style={{ color: "var(--text)" }}>{title}</strong>
-      {children && <span>{children}</span>}
+    <div className="backdrop" onClick={onClose}>
+      <div className="modal" onClick={(e) => e.stopPropagation()}>{children}</div>
     </div>
   );
 }
 
-export function Status({ value }) {
-  if (!value?.text) return null;
-  return <Alert type={value.type}>{value.text}</Alert>;
+export const Spinner = () => <Loader2 size={15} className="spin" />;
+
+export function useTx() {
+  const { writeContract } = useWeb3();
+  const [pending, setPending] = useState(false);
+  const [note, setNote] = useState(null);
+
+  async function run(send, done) {
+    if (!writeContract) return setNote({ type: "error", text: "Connect a wallet on the local network first." });
+    setPending(true);
+    setNote(null);
+    try {
+      const receipt = await (await send(writeContract)).wait();
+      const text = await done?.(receipt, writeContract);
+      if (text) setNote({ type: "success", text });
+      return receipt;
+    } catch (err) {
+      setNote({ type: "error", text: err.userMessage || formatContractError(err, writeContract) });
+    } finally {
+      setPending(false);
+    }
+  }
+
+  const view = note && <Note type={note.type}>{note.text}</Note>;
+  return { run, pending, note: view, setNote };
 }

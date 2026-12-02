@@ -1,24 +1,26 @@
 import React, { useEffect, useState } from "react";
 import { ethers } from "ethers";
-import { BadgeCheck, FileUp, Loader2, Search, ShieldAlert, ShieldCheck } from "lucide-react";
+import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { useWeb3 } from "../../context/Web3Context.jsx";
-import { Address, Alert } from "../../components/ui.jsx";
+import { Address, Note, Panel, Spinner } from "../../components/ui.jsx";
+import { Medal } from "./BadgeGallery.jsx";
 import { hashFromCertificate } from "./certificate.js";
 import { badgeTitle, formatDate, toBadge, TIER_NAMES } from "./badgeUtils.js";
 
-function BadgeDetails({ badge, eventsById }) {
+function Facts({ badge, eventsById, cert }) {
   return (
-    <dl className="kv">
-      <dt>Credential</dt><dd>{badgeTitle(badge, eventsById)}</dd>
+    <dl className="facts">
+      {cert && <><dt>Name</dt><dd>{cert.fullName}</dd><dt>Student ID</dt><dd>{cert.studentId}</dd></>}
+      <dt>Badge</dt><dd>#{badge.badgeId} · {badgeTitle(badge, eventsById)}</dd>
       <dt>Type</dt><dd>{badge.isTier ? `${TIER_NAMES[badge.tier]} tier` : "Event certificate"}</dd>
       <dt>Holder</dt><dd><Address value={badge.recipient} full /></dd>
-      <dt>Issuer</dt><dd><Address value={badge.issuer} full /></dd>
-      <dt>Issued</dt><dd>{formatDate(badge.issuedAt)}</dd>
+      <dt>Issued by</dt><dd><Address value={badge.issuer} full /></dd>
+      <dt>Date</dt><dd>{formatDate(badge.issuedAt)}</dd>
     </dl>
   );
 }
 
-const isNotFound = (err) => err?.revert?.name === "BadgeNotFound" || /BadgeNotFound/.test(err?.message || "");
+const notFound = (err) => /BadgeNotFound/.test(err?.revert?.name || err?.message || "");
 
 export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
   const { readContract, contractAddress } = useWeb3();
@@ -28,126 +30,102 @@ export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
   const eventsById = Object.fromEntries(events.map((e) => [e.eventId, e]));
 
   async function run(task) {
-    if (!readContract) return setResult({ error: "No contract is deployed on the local node." });
+    if (!readContract) return;
     setBusy(true);
     setResult(null);
     try {
       setResult(await task());
     } catch (err) {
-      setResult({ error: isNotFound(err) ? "This badge does not exist." : err.message || "Could not reach the local node." });
+      setResult({ error: notFound(err) ? "There is no badge with this number." : "Could not reach the blockchain." });
     } finally {
       setBusy(false);
     }
   }
 
-  const lookup = (value) => run(async () => {
+  const search = (value) => run(async () => {
     const v = String(value).trim();
-    if (ethers.isAddress(v)) {
-      const badges = (await readContract.getStudentBadges(v)).map(toBadge);
-      return { wallet: ethers.getAddress(v), badges };
-    }
-    if (!/^\d+$/.test(v)) return { error: "Enter a badge number or a wallet address." };
+    if (ethers.isAddress(v)) return { wallet: ethers.getAddress(v), badges: (await readContract.getStudentBadges(v)).map(toBadge) };
+    if (!/^\d+$/.test(v)) return { error: "Type a badge number or a wallet address." };
     return { badge: toBadge(await readContract.getBadge(BigInt(v))) };
   });
 
   useEffect(() => {
-    if (initialBadgeId && readContract) lookup(initialBadgeId);
+    if (initialBadgeId && readContract) search(initialBadgeId);
   }, [initialBadgeId, readContract]);
 
-  async function upload(e) {
+  function upload(e) {
     const file = e.target.files?.[0];
     e.target.value = "";
     if (!file) return;
     run(async () => {
       let cert;
-      try {
-        cert = JSON.parse(await file.text());
-      } catch {
-        return { error: "This file is not a valid certificate." };
-      }
-      const id = String(cert.badgeId ?? query).trim();
-      if (!/^\d+$/.test(id)) return { error: "The certificate has no badge number. Type it in the search box first." };
+      try { cert = JSON.parse(await file.text()); } catch { return { error: "This file is not a SoulBadge certificate." }; }
+      const id = String(cert.badgeId ?? "");
+      if (!/^\d+$/.test(id)) return { error: "This file has no badge number." };
+      const badge = await readContract.getBadge(BigInt(id)).then(toBadge).catch(() => null);
+      if (!badge) return { error: "There is no badge with this number." };
       if (cert.contract && contractAddress && cert.contract.toLowerCase() !== contractAddress.toLowerCase()) {
-        return { cert, valid: false, reason: "This certificate was issued by a different contract." };
+        return { cert, badge, valid: false, reason: "It was issued by a different SoulBadge contract." };
       }
       let hash;
-      try {
-        hash = hashFromCertificate(cert);
-      } catch (err) {
-        return { cert, valid: false, reason: `The certificate is incomplete: ${err.message}.` };
-      }
+      try { hash = hashFromCertificate(cert); } catch { return { cert, badge, valid: false, reason: "Some fields are missing from the file." }; }
       const valid = await readContract.verifyBadgeHash(BigInt(id), hash);
-      const badge = await readContract.getBadge(BigInt(id)).then(toBadge).catch(() => null);
-      const reason = valid ? "" : badge ? "The file was changed after it was issued, or it belongs to another badge." : "This badge does not exist.";
-      return { cert, valid, badge, hash, reason };
+      return { cert, badge, valid, reason: valid ? "" : "The file was changed after it was issued." };
     });
   }
 
   return (
-    <div className="stack">
-      <section className="card">
-        <div className="card-head"><h3><BadgeCheck size={18} />Verify a credential</h3></div>
-        <p className="sub">Anyone can check a credential. No wallet is needed.</p>
-        <form className="row" onSubmit={(e) => { e.preventDefault(); lookup(query); }}>
-          <input className="input" style={{ flex: 1 }} value={query} onChange={(e) => setQuery(e.target.value)}
-            placeholder="Badge number or wallet address" />
-          <button className="btn" disabled={busy}>
-            {busy ? <Loader2 size={16} className="spin" /> : <Search size={16} />}Search
-          </button>
+    <>
+      <Panel title="Check a badge">
+        <form style={{ display: "flex", gap: 8 }} onSubmit={(e) => { e.preventDefault(); search(query); }}>
+          <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Badge number or wallet address" />
+          <button className="btn" disabled={busy}>{busy && <Spinner />}Check</button>
         </form>
-        <label className="drop" style={{ marginTop: 12 }}>
-          <FileUp size={22} />
-          <span><strong>Upload a certificate file</strong><br />We recompute its fingerprint and compare it with the blockchain.</span>
-          <input type="file" accept=".json,application/json" onChange={upload} disabled={busy} />
-        </label>
-      </section>
+        <div className="small muted">
+          Got a certificate file?{" "}
+          <span className="file-pick link">Upload it<input type="file" accept=".json" onChange={upload} /></span>
+          {" "}and we will compare it with the blockchain. No wallet needed.
+        </div>
+      </Panel>
 
-      {result?.error && <Alert type="error">{result.error}</Alert>}
+      {result?.error && <Note type="error">{result.error}</Note>}
+
+      {result?.valid !== undefined && (
+        <Panel>
+          <div className={`verdict ${result.valid ? "verdict-ok" : "verdict-bad"}`}>
+            {result.valid ? <ShieldCheck size={22} /> : <ShieldAlert size={22} />}
+            {result.valid ? "This certificate is genuine" : "This certificate is not genuine"}
+          </div>
+          {result.reason && <div className="muted">{result.reason}</div>}
+          <Facts badge={result.badge} eventsById={eventsById} cert={result.valid ? result.cert : null} />
+        </Panel>
+      )}
 
       {result?.badge && result.valid === undefined && (
-        <section className="card">
-          <Alert type="success">Badge #{result.badge.badgeId} is recorded on the blockchain.</Alert>
-          <div style={{ marginTop: 14 }}><BadgeDetails badge={result.badge} eventsById={eventsById} /></div>
-        </section>
+        <Panel>
+          <div className="verdict verdict-ok"><ShieldCheck size={22} />Badge #{result.badge.badgeId} exists</div>
+          <Facts badge={result.badge} eventsById={eventsById} />
+          <div className="muted small">To confirm who it belongs to, upload the holder's certificate file.</div>
+        </Panel>
       )}
 
       {result?.wallet && (
-        <section className="card">
-          <div className="card-head"><h3>Credentials of <Address value={result.wallet} /></h3></div>
-          {result.badges.length === 0 ? <p className="sub">This wallet has no badges.</p> : (
-            <ul className="feed">
+        <Panel title={<>Badges of <Address value={result.wallet} /></>} flush>
+          {result.badges.length === 0 ? <div className="panel-empty">This wallet has no badges.</div> : (
+            <ul className="list">
               {result.badges.map((b) => (
-                <li key={b.badgeId}>
-                  <span className="feed-icon feed-badges"><BadgeCheck size={16} /></span>
-                  <div>
-                    <div className="feed-text">{badgeTitle(b, eventsById)}</div>
-                    <div className="feed-meta">Badge #{b.badgeId} · {formatDate(b.issuedAt)}</div>
+                <li key={b.badgeId} className="item">
+                  <Medal badge={b} eventsById={eventsById} />
+                  <div className="item-main">
+                    <div className="item-title">{badgeTitle(b, eventsById)}</div>
+                    <div className="item-sub">#{b.badgeId} · {formatDate(b.issuedAt)}</div>
                   </div>
                 </li>
               ))}
             </ul>
           )}
-        </section>
+        </Panel>
       )}
-
-      {result?.valid !== undefined && (
-        <section className="card">
-          <div className={`verdict ${result.valid ? "verdict-ok" : "verdict-bad"}`}>
-            {result.valid ? <ShieldCheck size={28} /> : <ShieldAlert size={28} />}
-            <div>
-              <strong>{result.valid ? "Authentic certificate" : "Not authentic"}</strong>
-              {result.reason && <div style={{ fontSize: "0.88rem" }}>{result.reason}</div>}
-            </div>
-          </div>
-          <dl className="kv">
-            <dt>Name</dt><dd>{result.cert.fullName}</dd>
-            <dt>Student ID</dt><dd>{result.cert.studentId}</dd>
-            {result.hash && <><dt>File fingerprint</dt><dd><code>{result.hash}</code></dd></>}
-            {result.badge && <><dt>On-chain fingerprint</dt><dd><code>{result.badge.metadataHash}</code></dd></>}
-          </dl>
-          {result.badge && result.valid && <div style={{ marginTop: 12 }}><BadgeDetails badge={result.badge} eventsById={eventsById} /></div>}
-        </section>
-      )}
-    </div>
+    </>
   );
 }

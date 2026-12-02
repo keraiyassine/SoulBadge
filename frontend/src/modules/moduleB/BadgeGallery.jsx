@@ -1,101 +1,81 @@
 import React, { useEffect, useState } from "react";
-import { ethers } from "ethers";
 import QRCode from "qrcode";
-import { Award, Download, ExternalLink, Medal, QrCode } from "lucide-react";
+import { Download, ExternalLink, QrCode } from "lucide-react";
 import { useWeb3 } from "../../context/Web3Context.jsx";
-import { Address, Alert, Empty } from "../../components/ui.jsx";
+import { Modal, Panel } from "../../components/ui.jsx";
 import { downloadCertificate, downloadFile, verificationLink } from "./certificate.js";
-import { badgeTitle, formatDate, loadCertificates, toBadge, TIER_NAMES } from "./badgeUtils.js";
+import { badgeTitle, formatDate, loadCertificates, toBadge } from "./badgeUtils.js";
 
-function BadgeCard({ badge, eventsById, cert }) {
-  const [qr, setQr] = useState("");
-  const link = verificationLink(badge.badgeId);
-
-  useEffect(() => {
-    QRCode.toDataURL(link, { width: 224, margin: 1 }).then(setQr).catch(() => setQr(""));
-  }, [link]);
-
-  return (
-    <article className="badge">
-      <div className="badge-top">
-        <span className={`badge-icon ${badge.isTier ? `tier-${badge.tier}` : ""}`}>
-          {badge.isTier ? <Medal size={20} /> : <Award size={20} />}
-        </span>
-        <span className={`tag ${badge.isTier ? `tier-${badge.tier}` : ""}`}>
-          {badge.isTier ? TIER_NAMES[badge.tier] : "Event"} · #{badge.badgeId}
-        </span>
-      </div>
-      <h4>{badgeTitle(badge, eventsById)}</h4>
-      <dl className="kv">
-        <dt>Issued</dt><dd>{formatDate(badge.issuedAt)}</dd>
-        <dt>Issuer</dt><dd><Address value={badge.issuer} /></dd>
-      </dl>
-      {qr && <img className="badge-qr" src={qr} alt={`QR code for badge ${badge.badgeId}`} />}
-      <div className="badge-actions">
-        <a className="btn btn-ghost btn-sm" href={link} target="_blank" rel="noreferrer"><ExternalLink size={14} />Verify</a>
-        {qr && (
-          <button className="btn btn-ghost btn-sm" onClick={() => downloadFile(`badge-${badge.badgeId}-qr.png`, dataUrlToBlob(qr))}>
-            <QrCode size={14} />QR
-          </button>
-        )}
-        {cert && (
-          <button className="btn btn-ghost btn-sm" onClick={() => downloadCertificate(cert)}><Download size={14} />JSON</button>
-        )}
-      </div>
-    </article>
-  );
+export function Medal({ badge, eventsById }) {
+  const label = badge.isTier ? "" : (eventsById?.[badge.eventId]?.name || "E").slice(0, 1).toUpperCase();
+  return <span className={`medal ${badge.isTier ? `medal-${badge.tier}` : ""}`}>{label}</span>;
 }
 
-function dataUrlToBlob(url) {
-  const bytes = atob(url.split(",")[1]);
-  return new Blob([Uint8Array.from(bytes, (c) => c.charCodeAt(0))], { type: "image/png" });
+function QrDialog({ badge, onClose }) {
+  const [src, setSrc] = useState("");
+  const link = verificationLink(badge.badgeId);
+  useEffect(() => { QRCode.toDataURL(link, { width: 440, margin: 1 }).then(setSrc); }, [link]);
+  const save = () => fetch(src).then((r) => r.blob()).then((b) => downloadFile(`badge-${badge.badgeId}.png`, b));
+  return (
+    <Modal onClose={onClose}>
+      <div style={{ fontWeight: 600 }}>Badge #{badge.badgeId}</div>
+      {src && <img src={src} alt="Verification QR code" />}
+      <div className="muted small">Anyone who scans this can check the badge.</div>
+      <div style={{ display: "flex", gap: 8, justifyContent: "center" }}>
+        <button className="btn btn-secondary btn-sm" onClick={save}>Save image</button>
+        <button className="btn btn-sm" onClick={onClose}>Done</button>
+      </div>
+    </Modal>
+  );
 }
 
 export default function BadgeGallery({ events = [], refreshKey }) {
   const { account, readContract } = useWeb3();
-  const [lookup, setLookup] = useState("");
-  const [badges, setBadges] = useState([]);
-  const [error, setError] = useState("");
-
-  const target = ethers.isAddress(lookup.trim()) ? lookup.trim() : account;
+  const [badges, setBadges] = useState(null);
+  const [qrFor, setQrFor] = useState(null);
   const eventsById = Object.fromEntries(events.map((e) => [e.eventId, e]));
   const certs = loadCertificates();
 
   useEffect(() => {
     let alive = true;
-    setError("");
-    if (!readContract || !target) return setBadges([]);
-    readContract
-      .getStudentBadges(target)
+    if (!readContract || !account) return setBadges(null);
+    readContract.getStudentBadges(account)
       .then((list) => alive && setBadges(list.map(toBadge).reverse()))
-      .catch(() => alive && setError("Could not load badges from the local node."));
+      .catch(() => alive && setBadges([]));
     return () => { alive = false; };
-  }, [readContract, target, refreshKey]);
+  }, [readContract, account, refreshKey]);
+
+  if (!account) return null;
 
   return (
-    <section className="card">
-      <div className="card-head">
-        <h3><Award size={18} />Credentials</h3>
-        {target && <span className="tag">{badges.length} badges</span>}
-      </div>
-      <p className="sub">Event certificates and tier milestones held by this wallet.</p>
-      <input
-        className="input"
-        style={{ marginBottom: 16 }}
-        value={lookup}
-        onChange={(e) => setLookup(e.target.value)}
-        placeholder="Look up another wallet (0x...)"
-      />
-      {error && <Alert type="error">{error}</Alert>}
-      {!target ? (
-        <Empty icon={Award} title="No wallet selected">Connect your wallet or paste an address.</Empty>
-      ) : badges.length === 0 && !error ? (
-        <Empty icon={Award} title="No badges yet">Attend an event or reach 100 points to earn Bronze.</Empty>
+    <Panel title="Badges" action={badges?.length ? <span className="muted small">{badges.length}</span> : null} flush>
+      {!badges?.length ? (
+        <div className="panel-empty">No badges yet. Clubs give certificates for events, and you get a tier badge when you reach Bronze.</div>
       ) : (
-        <div className="badges">
-          {badges.map((b) => <BadgeCard key={b.badgeId} badge={b} eventsById={eventsById} cert={certs[b.badgeId]} />)}
-        </div>
+        <ul className="list">
+          {badges.map((b) => (
+            <li key={b.badgeId} className="item">
+              <Medal badge={b} eventsById={eventsById} />
+              <div className="item-main">
+                <div className="item-title">{badgeTitle(b, eventsById)}</div>
+                <div className="item-sub">{b.isTier ? "Tier" : "Certificate"} · {formatDate(b.issuedAt)}</div>
+              </div>
+              <div className="item-side">
+                {certs[b.badgeId] && (
+                  <button className="icon-btn" title="Download certificate file" onClick={() => downloadCertificate(certs[b.badgeId])}>
+                    <Download size={16} />
+                  </button>
+                )}
+                <button className="icon-btn" title="Show QR code" onClick={() => setQrFor(b)}><QrCode size={16} /></button>
+                <a className="icon-btn" title="Open verification page" href={verificationLink(b.badgeId)} target="_blank" rel="noreferrer">
+                  <ExternalLink size={16} />
+                </a>
+              </div>
+            </li>
+          ))}
+        </ul>
       )}
-    </section>
+      {qrFor && <QrDialog badge={qrFor} onClose={() => setQrFor(null)} />}
+    </Panel>
   );
 }
