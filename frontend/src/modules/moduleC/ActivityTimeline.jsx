@@ -1,123 +1,110 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { ethers } from "ethers";
+import { Activity, Award, CalendarPlus, Coins, Medal, RefreshCw, UserCog } from "lucide-react";
 import { useWeb3 } from "../../context/Web3Context.jsx";
-import { TIER_NAMES, shortAddr } from "../moduleB/badgeUtils.js";
+import { Alert, Empty, short } from "../../components/ui.jsx";
+import { TIER_NAMES } from "../moduleB/badgeUtils.js";
 
-/** Contract events shown in the timeline, with a category and a sentence. */
 const KINDS = {
-  IssuerAdded: { cat: "roles", text: (a) => `Admin ${shortAddr(a.admin)} granted ISSUER_ROLE to ${shortAddr(a.issuer)}` },
-  IssuerRemoved: { cat: "roles", text: (a) => `Admin ${shortAddr(a.admin)} removed issuer ${shortAddr(a.issuer)}` },
-  TierThresholdsUpdated: { cat: "roles", text: (a) => `Tier thresholds set to ${a.bronze} / ${a.silver} / ${a.gold} pts` },
-  EventRegistered: { cat: "events", text: (a) => `Event #${a.eventId} "${a.name}" registered (${a.pointReward} pts) by ${shortAddr(a.creator)}` },
-  EventStatusUpdated: { cat: "events", text: (a) => `Event #${a.eventId} ${a.active ? "activated" : "deactivated"} by ${shortAddr(a.updatedBy)}` },
-  PointsAwarded: { cat: "points", text: (a) => `${shortAddr(a.student)} earned ${a.amount} pts for event #${a.eventId}` },
-  BatchPointsAwarded: { cat: "points", text: (a) => `Batch: ${a.count} students awarded for event #${a.eventId} by ${shortAddr(a.issuer)}` },
-  BadgeIssued: {
-    cat: "badges",
-    text: (a) =>
-      Number(a.kind) === 1
-        ? `${shortAddr(a.recipient)} reached ${TIER_NAMES[Number(a.tier)]} tier (badge #${a.badgeId})`
-        : `Badge #${a.badgeId} issued to ${shortAddr(a.recipient)} for event #${a.eventId}`,
-  },
-  BatchBadgesIssued: { cat: "badges", text: (a) => `Batch: ${a.count} certificate badges for event #${a.eventId} by ${shortAddr(a.issuer)}` },
+  IssuerAdded: ["roles", UserCog, (a) => `${short(a.issuer)} became an issuer`],
+  IssuerRemoved: ["roles", UserCog, (a) => `${short(a.issuer)} is no longer an issuer`],
+  TierThresholdsUpdated: ["roles", UserCog, (a) => `Tiers changed to ${a.bronze} / ${a.silver} / ${a.gold} pts`],
+  EventRegistered: ["events", CalendarPlus, (a) => `New event "${a.name}" worth ${a.pointReward} pts`],
+  EventStatusUpdated: ["events", CalendarPlus, (a) => `Event #${a.eventId} ${a.active ? "opened" : "closed"}`],
+  PointsAwarded: ["points", Coins, (a) => `${short(a.student)} earned ${a.amount} pts (event #${a.eventId})`],
+  BatchPointsAwarded: ["points", Coins, (a) => `${a.count} students rewarded at once (event #${a.eventId})`],
+  BadgeIssued: ["badges", Award, (a) =>
+    Number(a.kind) === 1
+      ? `${short(a.recipient)} reached ${TIER_NAMES[Number(a.tier)]}`
+      : `${short(a.recipient)} received certificate #${a.badgeId}`],
+  BatchBadgesIssued: ["badges", Award, (a) => `${a.count} certificates issued at once (event #${a.eventId})`],
 };
 const FILTERS = ["all", "roles", "events", "points", "badges"];
 
-/** Read-only, chronological audit trail built from the contract's event logs. */
 export default function ActivityTimeline({ refreshKey }) {
   const { readContract, readProvider } = useWeb3();
   const [items, setItems] = useState([]);
   const [filter, setFilter] = useState("all");
-  const [who, setWho] = useState("");
+  const [wallet, setWallet] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
     if (!readContract) return;
     setLoading(true);
-    setError("");
     try {
-      const logs = (
-        await Promise.all(Object.keys(KINDS).map((name) => readContract.queryFilter(readContract.filters[name](), 0, "latest")))
-      ).flat();
-
-      // Block timestamps (one request per distinct block).
+      const logs = (await Promise.all(Object.keys(KINDS).map((n) => readContract.queryFilter(readContract.filters[n]())))).flat();
       const blocks = [...new Set(logs.map((l) => l.blockNumber))];
-      const times = Object.fromEntries(
-        await Promise.all(blocks.map(async (n) => [n, (await readProvider.getBlock(n))?.timestamp ?? 0]))
+      const times = Object.fromEntries(await Promise.all(blocks.map(async (n) => [n, (await readProvider.getBlock(n))?.timestamp])));
+      setItems(
+        logs
+          .map((l) => {
+            const [cat, icon, text] = KINDS[l.fragment.name];
+            return {
+              key: `${l.transactionHash}-${l.index}`,
+              cat,
+              icon: l.fragment.name === "BadgeIssued" && Number(l.args.kind) === 1 ? Medal : icon,
+              text: text(l.args),
+              addrs: l.args.filter((v) => typeof v === "string" && ethers.isAddress(v)).map((v) => v.toLowerCase()),
+              block: l.blockNumber,
+              index: l.index,
+              time: times[l.blockNumber],
+            };
+          })
+          .sort((a, b) => b.block - a.block || b.index - a.index)
       );
-
-      const list = logs
-        .map((l) => ({
-          key: `${l.transactionHash}-${l.index}`,
-          name: l.fragment.name,
-          cat: KINDS[l.fragment.name].cat,
-          text: KINDS[l.fragment.name].text(l.args),
-          // every address in the event, for the wallet filter
-          addrs: l.args.filter((v) => typeof v === "string" && ethers.isAddress(v)).map((v) => v.toLowerCase()),
-          block: l.blockNumber,
-          index: l.index,
-          time: times[l.blockNumber],
-          tx: l.transactionHash,
-        }))
-        .sort((a, b) => b.block - a.block || b.index - a.index);
-      setItems(list);
+      setError("");
     } catch {
-      setError("Could not read the event log. Is the local node running and the contract deployed?");
+      setError("Could not read the activity from the local node.");
     } finally {
       setLoading(false);
     }
   }, [readContract, readProvider]);
 
-  useEffect(() => {
-    load();
-  }, [load, refreshKey]);
+  useEffect(() => { load(); }, [load, refreshKey]);
 
-  // Live updates: reload when a new block arrives.
   useEffect(() => {
-    if (!readProvider) return;
-    const onBlock = () => load();
-    readProvider.on("block", onBlock);
-    return () => { readProvider.off("block", onBlock); };
+    readProvider.on("block", load);
+    return () => { readProvider.off("block", load); };
   }, [readProvider, load]);
 
-  const whoKey = who.trim().toLowerCase();
-  const shown = items.filter(
-    (i) => (filter === "all" || i.cat === filter) && (!ethers.isAddress(whoKey) || i.addrs.includes(whoKey))
-  );
+  const who = wallet.trim().toLowerCase();
+  const shown = items.filter((i) => (filter === "all" || i.cat === filter) && (!ethers.isAddress(who) || i.addrs.includes(who)));
 
   return (
     <section className="card">
-      <div className="ma-row" style={{ justifyContent: "space-between", alignItems: "center" }}>
-        <h3 style={{ margin: 0 }}>On-Chain Activity Log</h3>
-        <button className="ma-btn ma-btn-secondary" onClick={load} disabled={loading}>{loading ? "Loading..." : "Refresh"}</button>
+      <div className="card-head">
+        <h3><Activity size={18} />Activity</h3>
+        <button className="icon-btn" onClick={load} title="Refresh"><RefreshCw size={16} className={loading ? "spin" : ""} /></button>
       </div>
-      <p className="mb-muted">Every entry is a contract event: nobody can edit or delete them, including the admin.</p>
+      <p className="sub">Everything recorded by the contract. Entries can never be edited or removed.</p>
 
-      <div className="ma-row" style={{ flexWrap: "wrap", gap: 8, margin: "10px 0" }}>
-        {FILTERS.map((f) => (
-          <button key={f} className={`mc-chip ${filter === f ? "active" : ""}`} onClick={() => setFilter(f)}>
-            {f}
-          </button>
-        ))}
-        <input className="ma-input" style={{ flex: 1, minWidth: 220 }} value={who} onChange={(e) => setWho(e.target.value)}
-          placeholder="Filter by wallet address (0x...)" />
+      <div className="row" style={{ marginBottom: 8 }}>
+        <div className="segmented">
+          {FILTERS.map((f) => (
+            <button key={f} className={filter === f ? "active" : ""} onClick={() => setFilter(f)}>{f}</button>
+          ))}
+        </div>
+        <input className="input" style={{ flex: 1, minWidth: 200 }} value={wallet} onChange={(e) => setWallet(e.target.value)}
+          placeholder="Filter by wallet (0x...)" />
       </div>
 
-      {error && <div className="ma-alert ma-alert-error">{error}</div>}
-      {!error && !loading && shown.length === 0 && <p className="mb-muted">No activity yet.</p>}
+      {error && <Alert type="error">{error}</Alert>}
+      {!error && !shown.length && !loading && <Empty icon={Activity} title="Nothing here yet" />}
 
-      <ol className="mc-timeline">
-        {shown.map((i) => (
-          <li key={i.key} className={`mc-item mc-cat-${i.cat}`}>
-            <div className="mc-item-text">{i.text}</div>
-            <div className="mb-muted">
-              {i.time ? new Date(i.time * 1000).toLocaleString() : ""} · block {i.block} ·{" "}
-              <code title={i.tx}>{i.tx.slice(0, 10)}...</code>
+      <ul className="feed">
+        {shown.map(({ key, cat, icon: Icon, text, time, block }) => (
+          <li key={key}>
+            <span className={`feed-icon feed-${cat}`}><Icon size={16} /></span>
+            <div>
+              <div className="feed-text">{text}</div>
+              <div className="feed-meta">
+                {time ? new Date(time * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : ""} · block {block}
+              </div>
             </div>
           </li>
         ))}
-      </ol>
+      </ul>
     </section>
   );
 }

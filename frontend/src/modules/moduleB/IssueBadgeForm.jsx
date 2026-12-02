@@ -1,77 +1,45 @@
 import React, { useState } from "react";
 import { ethers } from "ethers";
+import { Download, FileBadge2, Loader2 } from "lucide-react";
 import { useWeb3 } from "../../context/Web3Context.jsx";
-import { formatContractError } from "../moduleA/errorMessages.js";
+import { formatContractError } from "../../utils/contractErrors.js";
+import { Status } from "../../components/ui.jsx";
 import { createCertificate, downloadCertificate } from "./certificate.js";
-import { badgeIdsFromReceipt, saveCertificateLocally } from "./badgeUtils.js";
+import { badgeIdsFromReceipt, saveCertificates } from "./badgeUtils.js";
 
-/**
- * Issuer form: builds a salted JSON certificate off-chain, anchors only its
- * keccak256 hash on-chain with issueBadge, then hands the JSON file to the issuer.
- */
+const EMPTY = { wallet: "", studentId: "", fullName: "", eventId: "" };
+
 export default function IssueBadgeForm({ events, onRefresh }) {
   const { writeContract, contractAddress, expectedChainId } = useWeb3();
-  const [student, setStudent] = useState("");
-  const [studentId, setStudentId] = useState("");
-  const [fullName, setFullName] = useState("");
-  const [eventId, setEventId] = useState("");
+  const [form, setForm] = useState(EMPTY);
   const [pending, setPending] = useState(false);
-  const [status, setStatus] = useState({ type: "", text: "" });
-  const [lastCert, setLastCert] = useState(null);
+  const [status, setStatus] = useState(null);
+  const [last, setLast] = useState(null);
+  const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
 
-  const activeEvents = events.filter((e) => e.active);
-
-  async function handleIssue(e) {
+  async function submit(e) {
     e.preventDefault();
-    setStatus({ type: "", text: "" });
-    setLastCert(null);
-    if (!writeContract) return setStatus({ type: "error", text: "Connect MetaMask first." });
-    const addr = student.trim();
-    if (!ethers.isAddress(addr)) {
-      return setStatus({ type: "error", text: "Enter a valid student wallet address." });
-    }
-    if (!eventId) return setStatus({ type: "error", text: "Select an active event." });
-
-    let built;
-    try {
-      const evt = events.find((x) => String(x.eventId) === String(eventId));
-      built = createCertificate({
-        studentId,
-        fullName,
-        eventId,
-        eventName: evt?.name,
-        recipient: ethers.getAddress(addr),
-      });
-    } catch (err) {
-      return setStatus({ type: "error", text: err.message });
-    }
+    setLast(null);
+    if (!writeContract) return setStatus({ type: "error", text: "Connect an issuer wallet first." });
+    if (!ethers.isAddress(form.wallet.trim())) return setStatus({ type: "error", text: "Enter a valid wallet address." });
 
     setPending(true);
+    setStatus(null);
     try {
-      const tx = await writeContract.issueBadge(addr, BigInt(eventId), built.metadataHash);
-      setStatus({ type: "info", text: `Issuing badge (${tx.hash.slice(0, 10)}...)` });
-      const receipt = await tx.wait();
+      const wallet = ethers.getAddress(form.wallet.trim());
+      const event = events.find((x) => String(x.eventId) === form.eventId);
+      const { certificate, metadataHash } = createCertificate({ ...form, eventName: event?.name, recipient: wallet });
+      const receipt = await (await writeContract.issueBadge(wallet, BigInt(form.eventId), metadataHash)).wait();
       const [badgeId] = badgeIdsFromReceipt(receipt, writeContract);
-
-      const cert = {
-        ...built.certificate,
-        badgeId,
-        contract: contractAddress,
-        chainId: expectedChainId,
-      };
-      saveCertificateLocally(cert);
+      const cert = { ...certificate, badgeId, contract: contractAddress, chainId: expectedChainId };
+      saveCertificates([cert]);
       downloadCertificate(cert);
-      setLastCert(cert);
-      setStatus({
-        type: "success",
-        text: `Badge #${badgeId} issued. Only its hash is on-chain; send the downloaded JSON certificate to the student.`,
-      });
-      setStudent("");
-      setStudentId("");
-      setFullName("");
+      setLast(cert);
+      setForm(EMPTY);
+      setStatus({ type: "success", text: `Badge #${badgeId} issued. Send the downloaded certificate to the student.` });
       onRefresh?.();
     } catch (err) {
-      setStatus({ type: "error", text: formatContractError(err, writeContract) });
+      setStatus({ type: "error", text: err.message?.includes("required") ? err.message : formatContractError(err, writeContract) });
     } finally {
       setPending(false);
     }
@@ -79,50 +47,38 @@ export default function IssueBadgeForm({ events, onRefresh }) {
 
   return (
     <section className="card">
-      <h3 style={{ marginTop: 0 }}>Issue Certificate Badge</h3>
-      <p className="mb-muted">
-        Name and student ID stay in the JSON certificate. The chain only stores a salted
-        keccak256 hash of it.
-      </p>
-      {status.text && <div className={`ma-alert ma-alert-${status.type}`}>{status.text}</div>}
-      <form className="ma-form" onSubmit={handleIssue}>
-        <label className="ma-label">
-          Student Wallet Address
-          <input className="ma-input" value={student} onChange={(e) => setStudent(e.target.value)}
-            placeholder="0x..." disabled={pending} required />
+      <div className="card-head"><h3><FileBadge2 size={18} />Issue a certificate</h3></div>
+      <p className="sub">Personal data stays in the certificate file. Only its fingerprint goes on-chain.</p>
+      <form className="form" onSubmit={submit}>
+        <Status value={status} />
+        <label className="label">Student wallet
+          <input className="input" value={form.wallet} onChange={set("wallet")} placeholder="0x..." required disabled={pending} />
         </label>
-        <div className="ma-row">
-          <label className="ma-label" style={{ flex: 1 }}>
-            Student ID
-            <input className="ma-input" value={studentId} onChange={(e) => setStudentId(e.target.value)}
-              placeholder="e.g., 222231234567" disabled={pending} required />
+        <div className="grid" style={{ gridTemplateColumns: "1fr 1.6fr" }}>
+          <label className="label">Student ID
+            <input className="input" value={form.studentId} onChange={set("studentId")} required disabled={pending} />
           </label>
-          <label className="ma-label" style={{ flex: 2 }}>
-            Full Name
-            <input className="ma-input" value={fullName} onChange={(e) => setFullName(e.target.value)}
-              placeholder="e.g., Amina Benali" disabled={pending} required />
+          <label className="label">Full name
+            <input className="input" value={form.fullName} onChange={set("fullName")} required disabled={pending} />
           </label>
         </div>
-        <label className="ma-label">
-          Event
-          <select className="ma-select" value={eventId} onChange={(e) => setEventId(e.target.value)}
-            disabled={pending} required>
-            <option value="">Select an active event</option>
-            {activeEvents.map((e) => (
-              <option key={e.eventId} value={e.eventId}>#{e.eventId} {e.name}</option>
-            ))}
+        <label className="label">Event
+          <select className="input" value={form.eventId} onChange={set("eventId")} required disabled={pending}>
+            <option value="">Select an event</option>
+            {events.filter((e) => e.active).map((e) => <option key={e.eventId} value={e.eventId}>{e.name}</option>)}
           </select>
         </label>
-        <button type="submit" className="ma-btn" disabled={pending}>Issue Badge &amp; Download Certificate</button>
-      </form>
-      {lastCert && (
-        <div className="mb-hash-box">
-          <div><strong>On-chain hash:</strong> <code>{lastCert.metadataHash}</code></div>
-          <button type="button" className="ma-btn ma-btn-secondary" onClick={() => downloadCertificate(lastCert)}>
-            Download certificate again
+        <div className="row">
+          <button className="btn" disabled={pending}>
+            {pending ? <Loader2 size={16} className="spin" /> : <FileBadge2 size={16} />}Issue certificate
           </button>
+          {last && (
+            <button type="button" className="btn btn-ghost" onClick={() => downloadCertificate(last)}>
+              <Download size={16} />Download again
+            </button>
+          )}
         </div>
-      )}
+      </form>
     </section>
   );
 }

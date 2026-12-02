@@ -8,22 +8,13 @@ const EXPECTED_CHAIN_ID = contractConfig.chainId || 31337;
 const RPC_URL = contractConfig.rpcUrl || "http://127.0.0.1:8545";
 const NO_ROLES = { isAdmin: false, isIssuer: false };
 
-/**
- * Module C (Member 3) — wallet connection, network guard and role detection.
- *
- * - Reads go through a JSON-RPC provider, so every read-only page (Public
- *   Verifier, gallery, timeline) works without MetaMask.
- * - Writes need MetaMask on the local chain; `writeContract` is null otherwise.
- * - Detects an already-connected wallet and its network on page load (no popup).
- * - Follows account and network switches without a page reload.
- */
 export function Web3Provider({ children }) {
   const [account, setAccount] = useState(null);
   const [signer, setSigner] = useState(null);
   const [chainId, setChainId] = useState(null);
   const [roles, setRoles] = useState(NO_ROLES);
   const [error, setError] = useState("");
-  const [nodeOnline, setNodeOnline] = useState(null); // null = still checking
+  const [nodeOnline, setNodeOnline] = useState(null);
   const [contractFound, setContractFound] = useState(null);
   const syncId = useRef(0);
 
@@ -40,8 +31,6 @@ export function Web3Provider({ children }) {
     if (!signer || wrongNetwork || !readContract) return null;
     return new ethers.Contract(contractConfig.address, contractConfig.abi, signer);
   }, [signer, wrongNetwork, readContract]);
-
-  // Is the local node up, and is our contract deployed on it (it vanishes when the node restarts)?
   const checkNode = useCallback(async () => {
     try {
       await readProvider.getBlockNumber();
@@ -74,11 +63,10 @@ export function Web3Provider({ children }) {
     [readContract]
   );
 
-  /** Re-read wallet state. `request` = true opens the MetaMask popup. */
-  const syncWallet = useCallback(
+    const syncWallet = useCallback(
     async (request = false) => {
       if (!window.ethereum) return;
-      const myId = ++syncId.current; // ignore results from older overlapping calls
+      const myId = ++syncId.current;
       const browserProvider = new ethers.BrowserProvider(window.ethereum, "any");
       const accounts = await browserProvider.send(request ? "eth_requestAccounts" : "eth_accounts", []);
       const network = await browserProvider.getNetwork();
@@ -114,8 +102,7 @@ export function Web3Provider({ children }) {
     }
   }, [syncWallet]);
 
-  /** Ask MetaMask to switch to (or add) the local Hardhat network. */
-  const switchToLocalNetwork = useCallback(async () => {
+    const switchToLocalNetwork = useCallback(async () => {
     if (!window.ethereum) return;
     const hexId = "0x" + EXPECTED_CHAIN_ID.toString(16);
     setError("");
@@ -141,8 +128,6 @@ export function Web3Provider({ children }) {
       }
     }
   }, []);
-
-  // Silent detection on load + listeners for account / network switches.
   useEffect(() => {
     if (!window.ethereum) return;
     syncWallet(false).catch(() => {});

@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useState } from "react";
+import { Activity, Award, LayoutDashboard, ScanLine, Settings2, ShieldCheck, Wallet } from "lucide-react";
 import { useWeb3 } from "./context/Web3Context.jsx";
+import { Alert, Avatar, short } from "./components/ui.jsx";
 import StudentPointsDashboard from "./modules/moduleA/StudentPointsDashboard.jsx";
 import IssuerConsole from "./modules/moduleA/IssuerConsole.jsx";
 import AdminConsole from "./modules/moduleA/AdminConsole.jsx";
@@ -8,211 +10,126 @@ import IssueBadgeForm from "./modules/moduleB/IssueBadgeForm.jsx";
 import PublicVerifier from "./modules/moduleB/PublicVerifier.jsx";
 import BatchUploader from "./modules/moduleC/BatchUploader.jsx";
 import ActivityTimeline from "./modules/moduleC/ActivityTimeline.jsx";
-import "./modules/moduleA/moduleA.css";
-import "./modules/moduleB/moduleB.css";
-import "./modules/moduleC/moduleC.css";
 
-// QR links open the app as ?verify=<badgeId>
 const VERIFY_PARAM = new URLSearchParams(window.location.search).get("verify") || "";
+
+const TABS = [
+  { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
+  { id: "issuer", label: "Issue", icon: Award },
+  { id: "admin", label: "Admin", icon: Settings2 },
+  { id: "verify", label: "Verify", icon: ScanLine },
+  { id: "activity", label: "Activity", icon: Activity },
+];
 
 export default function App() {
   const {
-    account,
-    chainId,
-    expectedChainId,
-    roles,
-    readContract,
-    connectWallet,
-    switchToLocalNetwork,
-    wrongNetwork,
-    nodeOnline,
-    contractFound,
-    error,
-    contractAddress,
+    account, chainId, expectedChainId, roles, readContract, connectWallet, switchToLocalNetwork,
+    wrongNetwork, nodeOnline, contractFound, error, contractAddress,
   } = useWeb3();
 
-  const [activeTab, setActiveTab] = useState(VERIFY_PARAM ? "verify" : "dashboard");
+  const [tab, setTab] = useState(VERIFY_PARAM ? "verify" : "dashboard");
   const [events, setEvents] = useState([]);
   const [thresholds, setThresholds] = useState({ bronze: 100, silver: 300, gold: 600 });
   const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = () => setRefreshKey((k) => k + 1);
 
-  // Automatically land on the most relevant workspace when a wallet connects
   useEffect(() => {
     if (VERIFY_PARAM && !account) return;
-    if (roles.isAdmin) setActiveTab("admin");
-    else if (roles.isIssuer) setActiveTab("issuer");
-    else if (account) setActiveTab("dashboard");
+    if (roles.isAdmin) setTab("admin");
+    else if (roles.isIssuer) setTab("issuer");
+    else if (account) setTab("dashboard");
   }, [account, roles.isAdmin, roles.isIssuer]);
 
-  const loadOnChainData = useCallback(async () => {
+  const load = useCallback(async () => {
     if (!readContract) return;
     try {
-      const [rawEvents, rawThresholds] = await Promise.all([
-        readContract.getAllEvents(),
-        readContract.getTierThresholds(),
-      ]);
-
-      setEvents(
-        rawEvents.map((e) => ({
-          eventId: Number(e.eventId),
-          name: e.name,
-          pointReward: Number(e.pointReward),
-          active: e.active,
-          creator: e.creator,
-          createdAt: Number(e.createdAt),
-        }))
-      );
-
-      setThresholds({
-        bronze: Number(rawThresholds.bronze),
-        silver: Number(rawThresholds.silver),
-        gold: Number(rawThresholds.gold),
-      });
+      const [rawEvents, t] = await Promise.all([readContract.getAllEvents(), readContract.getTierThresholds()]);
+      setEvents(rawEvents.map((e) => ({
+        eventId: Number(e.eventId),
+        name: e.name,
+        pointReward: Number(e.pointReward),
+        active: e.active,
+        creator: e.creator,
+        createdAt: Number(e.createdAt),
+      })));
+      setThresholds({ bronze: Number(t.bronze), silver: Number(t.silver), gold: Number(t.gold) });
     } catch {
-      // Local chain may not be running yet
+      setEvents([]);
     }
   }, [readContract]);
 
-  useEffect(() => {
-    loadOnChainData();
-  }, [loadOnChainData, refreshKey]);
+  useEffect(() => { load(); }, [load, refreshKey, contractFound]);
 
-  const triggerRefresh = () => setRefreshKey((k) => k + 1);
-
-  const roleLabel = roles.isAdmin
-    ? "Admin"
-    : roles.isIssuer
-      ? "Issuer"
-      : account
-        ? "Student"
-        : "Guest";
-
+  const role = roles.isAdmin ? "Admin" : roles.isIssuer ? "Issuer" : account ? "Student" : null;
 
   return (
     <>
-      <header className="navbar">
-        <div className="navbar-inner">
+      <header className="topbar">
+        <div className="topbar-inner">
           <div className="brand">
-            <div className="brand-icon">SB</div>
-            <div>
-              <h1 className="brand-title">SoulBadge</h1>
-              <span className="brand-sub">ENSIA Tokenized Reward &amp; Credential System</span>
-            </div>
+            <span className="brand-mark"><ShieldCheck size={20} /></span>
+            <div>SoulBadge<small>ENSIA rewards &amp; credentials</small></div>
           </div>
-
-          <div className="wallet-bar">
+          <div className="topbar-actions">
             {chainId !== null && (
-              <span className={`pill ${wrongNetwork ? "pill-network-warn" : "pill-network"}`}>
-                {wrongNetwork ? `Wrong Network (${chainId})` : `Localhost (${chainId})`}
+              <span className={`chip ${wrongNetwork ? "chip-warn" : ""}`}>
+                <span className="chip-dot" />
+                {wrongNetwork ? `Chain ${chainId}` : "Localhost"}
               </span>
             )}
-            <span className="pill pill-role">{roleLabel}</span>
+            {role && <span className="chip chip-role">{role}</span>}
             {account ? (
-              <span className="pill pill-address" title={account}>
-                {account.slice(0, 6)}...{account.slice(-4)}
-              </span>
+              <span className="chip" title={account}><Avatar address={account} />{short(account)}</span>
             ) : (
-              <button className="btn-connect" onClick={connectWallet}>
-                Connect MetaMask
-              </button>
+              <button className="btn" onClick={connectWallet}><Wallet size={16} />Connect wallet</button>
             )}
           </div>
         </div>
       </header>
 
-      <div className="app-shell">
-        {wrongNetwork && (
-          <div className="ma-alert ma-alert-error mc-banner" style={{ marginBottom: 16 }}>
-            <span>
-              MetaMask is on chain {chainId}. SoulBadge only runs on the local Hardhat network (chain{" "}
-              {expectedChainId}); transactions are disabled until you switch.
-            </span>
-            <button className="ma-btn" onClick={switchToLocalNetwork}>Switch to Localhost</button>
-          </div>
-        )}
-
-        {nodeOnline === false && (
-          <div className="ma-alert ma-alert-error" style={{ marginBottom: 16 }}>
-            Local blockchain unreachable at 127.0.0.1:8545. Start it with <code>npm run node</code>.
-          </div>
-        )}
-
-        {nodeOnline && contractAddress && contractFound === false && (
-          <div className="ma-alert ma-alert-error" style={{ marginBottom: 16 }}>
-            No contract at {contractAddress} on this node (it was probably restarted). Run{" "}
-            <code>npm run demo:local</code> to redeploy and seed demo data.
-          </div>
-        )}
-
-        {error && (
-          <div className="ma-alert ma-alert-error" style={{ marginBottom: 16 }}>
-            {error}
-          </div>
-        )}
-
-        {!contractAddress && (
-          <div className="ma-alert ma-alert-info" style={{ marginBottom: 16 }}>
-            Smart contract not deployed yet. Start your local node (<code>npm run node</code>) and
-            deploy (<code>npm run deploy:local</code>) to enable live blockchain interactions.
-          </div>
-        )}
-
-        <nav className="nav-tabs" aria-label="Primary Navigation">
-          <button
-            className={`nav-tab ${activeTab === "dashboard" ? "active" : ""}`}
-            onClick={() => setActiveTab("dashboard")}
-          >
-            Student Dashboard
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "issuer" ? "active" : ""}`}
-            onClick={() => setActiveTab("issuer")}
-          >
-            Issuer Console
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "admin" ? "active" : ""}`}
-            onClick={() => setActiveTab("admin")}
-          >
-            Admin Console
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "verify" ? "active" : ""}`}
-            onClick={() => setActiveTab("verify")}
-          >
-            Public Verifier
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "activity" ? "active" : ""}`}
-            onClick={() => setActiveTab("activity")}
-          >
-            Activity Log
-          </button>
+      <div className="page">
+        <nav className="tabs">
+          {TABS.map(({ id, label, icon: Icon }) => (
+            <button key={id} className={`tab ${tab === id ? "active" : ""}`} onClick={() => setTab(id)}>
+              <Icon size={17} />{label}
+            </button>
+          ))}
         </nav>
 
+        <div className="stack" style={{ marginBottom: 16 }}>
+          {wrongNetwork && (
+            <Alert type="error" action={<button className="btn btn-sm" onClick={switchToLocalNetwork}>Switch network</button>}>
+              Your wallet is on chain {chainId}. Switch to the local network (chain {expectedChainId}) to send transactions.
+            </Alert>
+          )}
+          {nodeOnline === false && (
+            <Alert type="error">The local blockchain is not running. Start it with <code>npm run node</code>.</Alert>
+          )}
+          {nodeOnline && (!contractAddress || contractFound === false) && (
+            <Alert type="warning">No contract deployed on this node. Run <code>npm run demo:local</code>.</Alert>
+          )}
+          {error && <Alert type="error">{error}</Alert>}
+        </div>
+
         <main>
-          {activeTab === "dashboard" && (
-            <div className="ma-stack">
+          {tab === "dashboard" && (
+            <div className="stack">
               <StudentPointsDashboard thresholds={thresholds} refreshKey={refreshKey} />
               <BadgeGallery events={events} refreshKey={refreshKey} />
             </div>
           )}
-
-          {activeTab === "issuer" && (
-            <div className="ma-stack">
-              <IssuerConsole events={events} onRefresh={triggerRefresh} />
-              <IssueBadgeForm events={events} onRefresh={triggerRefresh} />
-              <BatchUploader events={events} onRefresh={triggerRefresh} />
+          {tab === "issuer" && (
+            <div className="stack">
+              <IssuerConsole events={events} onRefresh={refresh} />
+              <div className="grid">
+                <IssueBadgeForm events={events} onRefresh={refresh} />
+              </div>
+              <BatchUploader events={events} onRefresh={refresh} />
             </div>
           )}
-
-          {activeTab === "admin" && (
-            <AdminConsole thresholds={thresholds} onRefresh={triggerRefresh} />
-          )}
-
-          {activeTab === "verify" && <PublicVerifier events={events} initialBadgeId={VERIFY_PARAM} />}
-
-          {activeTab === "activity" && <ActivityTimeline refreshKey={refreshKey} />}
+          {tab === "admin" && <AdminConsole thresholds={thresholds} onRefresh={refresh} />}
+          {tab === "verify" && <PublicVerifier events={events} initialBadgeId={VERIFY_PARAM} />}
+          {tab === "activity" && <ActivityTimeline refreshKey={refreshKey} />}
         </main>
       </div>
     </>

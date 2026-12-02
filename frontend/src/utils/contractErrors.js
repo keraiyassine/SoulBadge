@@ -1,13 +1,7 @@
-/**
- * Module C — shared revert decoder used by every page.
- * Turns Solidity custom errors and wallet/RPC failures into plain messages.
- */
 const ERROR_MESSAGES = {
-  // Roles
   UnauthorizedAdmin: "Only an account with ADMIN_ROLE can perform this action.",
   UnauthorizedIssuer: "Only an authorized ISSUER_ROLE account can perform this action.",
   AccessControlUnauthorizedAccount: "Your wallet does not have the role needed for this action.",
-  // Module A
   SoulboundNonTransferable: "SoulBadge points are soulbound and cannot be transferred.",
   ZeroAddress: "Address cannot be the zero address (0x000...000).",
   EmptyEventName: "Event name cannot be empty.",
@@ -16,18 +10,15 @@ const ERROR_MESSAGES = {
   EventInactive: "This event is currently inactive and cannot accept awards.",
   AlreadyClaimed: "This student has already claimed points for this event.",
   InvalidTierThresholds: "Tier thresholds must satisfy: 0 < Bronze < Silver < Gold.",
-  // Module B
   InvalidMetadataHash: "The certificate hash cannot be empty.",
   DuplicateBadge: "This student already has a badge for this event, or this certificate hash was already used.",
   BadgeNotFound: "No badge exists with this ID.",
-  // Module C
   EmptyBatch: "The batch is empty: add at least one student.",
   BatchTooLarge: "Too many students in one transaction (maximum 50). Split the CSV.",
   ArrayLengthMismatch: "Each student needs exactly one certificate hash.",
   DuplicateStudentInBatch: "The same wallet appears twice in this batch.",
 };
 
-/** Error args worth showing next to the message (addresses, ids). */
 function describeArgs(parsed) {
   if (!parsed?.args?.length) return "";
   const shown = [...parsed.args]
@@ -60,7 +51,6 @@ export function formatContractError(err, contract) {
     try {
       parsed = contract.interface.parseError(data);
     } catch {
-      // not one of our errors
     }
   }
   if (parsed?.name) {

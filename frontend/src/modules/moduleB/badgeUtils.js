@@ -1,60 +1,36 @@
-/** Module B shared display helpers. */
 export const TIER_NAMES = ["None", "Bronze", "Silver", "Gold"];
-export const KIND_NAMES = ["Event", "Tier"];
 
-/** Convert an on-chain Badge struct (ethers Result) into a plain object. */
-export function toBadge(raw) {
-  return {
-    badgeId: Number(raw.badgeId),
-    recipient: raw.recipient,
-    issuer: raw.issuer,
-    eventId: Number(raw.eventId),
-    metadataHash: raw.metadataHash,
-    issuedAt: Number(raw.issuedAt),
-    kind: Number(raw.kind),
-    tier: Number(raw.tier),
-  };
-}
+export const toBadge = (b) => ({
+  badgeId: Number(b.badgeId),
+  recipient: b.recipient,
+  issuer: b.issuer,
+  eventId: Number(b.eventId),
+  metadataHash: b.metadataHash,
+  issuedAt: Number(b.issuedAt),
+  isTier: Number(b.kind) === 1,
+  tier: Number(b.tier),
+});
 
-export function badgeTitle(badge, eventsById = {}) {
-  if (badge.kind === 1) return `${TIER_NAMES[badge.tier]} Tier Milestone`;
-  return eventsById[badge.eventId]?.name || `Event #${badge.eventId}`;
-}
+export const badgeTitle = (b, eventsById = {}) =>
+  b.isTier ? `${TIER_NAMES[b.tier]} milestone` : eventsById[b.eventId]?.name || `Event #${b.eventId}`;
 
-export function shortAddr(a) {
-  return a ? `${a.slice(0, 6)}...${a.slice(-4)}` : "";
-}
+export const formatDate = (ts) =>
+  ts ? new Date(ts * 1000).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" }) : "";
 
-export function formatDate(ts) {
-  return ts ? new Date(ts * 1000).toLocaleString() : "";
-}
-
-/** Badge ID from the BadgeIssued event in a transaction receipt. */
 export function badgeIdsFromReceipt(receipt, contract) {
-  const ids = [];
-  for (const log of receipt.logs) {
-    try {
-      const parsed = contract.interface.parseLog(log);
-      if (parsed?.name === "BadgeIssued") ids.push(Number(parsed.args.badgeId));
-    } catch {
-      // log from another contract or event
-    }
-  }
-  return ids;
+  return receipt.logs
+    .map((log) => {
+      try {
+        return contract.interface.parseLog(log);
+      } catch {
+        return null;
+      }
+    })
+    .filter((e) => e?.name === "BadgeIssued")
+    .map((e) => Number(e.args.badgeId));
 }
 
-/*
- * Issued certificates are saved in this browser's localStorage so the
- * issuer can download them again. This is a convenience only: the chain
- * never holds the certificate, and the student keeps their own copy.
- */
 const STORE_KEY = "soulbadge.certificates";
-
-export function saveCertificateLocally(cert) {
-  const all = loadCertificates();
-  all[String(cert.badgeId)] = cert;
-  localStorage.setItem(STORE_KEY, JSON.stringify(all));
-}
 
 export function loadCertificates() {
   try {
@@ -62,4 +38,10 @@ export function loadCertificates() {
   } catch {
     return {};
   }
+}
+
+export function saveCertificates(certs) {
+  const all = loadCertificates();
+  for (const c of certs) all[c.badgeId] = c;
+  localStorage.setItem(STORE_KEY, JSON.stringify(all));
 }
