@@ -6,9 +6,11 @@ import AdminConsole from "./modules/moduleA/AdminConsole.jsx";
 import BadgeGallery from "./modules/moduleB/BadgeGallery.jsx";
 import IssueBadgeForm from "./modules/moduleB/IssueBadgeForm.jsx";
 import PublicVerifier from "./modules/moduleB/PublicVerifier.jsx";
-import ModuleCPlaceholder from "./modules/moduleC/ModuleCPlaceholder.jsx";
+import BatchUploader from "./modules/moduleC/BatchUploader.jsx";
+import ActivityTimeline from "./modules/moduleC/ActivityTimeline.jsx";
 import "./modules/moduleA/moduleA.css";
 import "./modules/moduleB/moduleB.css";
+import "./modules/moduleC/moduleC.css";
 
 // QR links open the app as ?verify=<badgeId>
 const VERIFY_PARAM = new URLSearchParams(window.location.search).get("verify") || "";
@@ -21,6 +23,10 @@ export default function App() {
     roles,
     readContract,
     connectWallet,
+    switchToLocalNetwork,
+    wrongNetwork,
+    nodeOnline,
+    contractFound,
     error,
     contractAddress,
   } = useWeb3();
@@ -81,7 +87,6 @@ export default function App() {
         ? "Student"
         : "Guest";
 
-  const wrongNetwork = chainId !== null && chainId !== expectedChainId;
 
   return (
     <>
@@ -117,8 +122,25 @@ export default function App() {
 
       <div className="app-shell">
         {wrongNetwork && (
+          <div className="ma-alert ma-alert-error mc-banner" style={{ marginBottom: 16 }}>
+            <span>
+              MetaMask is on chain {chainId}. SoulBadge only runs on the local Hardhat network (chain{" "}
+              {expectedChainId}); transactions are disabled until you switch.
+            </span>
+            <button className="ma-btn" onClick={switchToLocalNetwork}>Switch to Localhost</button>
+          </div>
+        )}
+
+        {nodeOnline === false && (
           <div className="ma-alert ma-alert-error" style={{ marginBottom: 16 }}>
-            Please switch MetaMask to your local Hardhat network (Chain ID {expectedChainId}).
+            Local blockchain unreachable at 127.0.0.1:8545. Start it with <code>npm run node</code>.
+          </div>
+        )}
+
+        {nodeOnline && contractAddress && contractFound === false && (
+          <div className="ma-alert ma-alert-error" style={{ marginBottom: 16 }}>
+            No contract at {contractAddress} on this node (it was probably restarted). Run{" "}
+            <code>npm run demo:local</code> to redeploy and seed demo data.
           </div>
         )}
 
@@ -180,7 +202,7 @@ export default function App() {
             <div className="ma-stack">
               <IssuerConsole events={events} onRefresh={triggerRefresh} />
               <IssueBadgeForm events={events} onRefresh={triggerRefresh} />
-              <ModuleCPlaceholder mode="batch" />
+              <BatchUploader events={events} onRefresh={triggerRefresh} />
             </div>
           )}
 
@@ -190,7 +212,7 @@ export default function App() {
 
           {activeTab === "verify" && <PublicVerifier events={events} initialBadgeId={VERIFY_PARAM} />}
 
-          {activeTab === "activity" && <ModuleCPlaceholder mode="timeline" />}
+          {activeTab === "activity" && <ActivityTimeline refreshKey={refreshKey} />}
         </main>
       </div>
     </>

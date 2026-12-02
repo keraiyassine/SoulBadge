@@ -9,7 +9,9 @@
     "test": "hardhat test",
     "deploy:local": "hardhat run scripts/deploy.js --network localhost",
     "frontend:dev": "npm --prefix frontend run dev",
-    "frontend:build": "npm --prefix frontend run build"
+    "frontend:build": "npm --prefix frontend run build",
+    "seed:local": "hardhat run scripts/seed.js --network localhost",
+    "demo:local": "npm run deploy:local && npm run seed:local"
   },
   "dependencies": {
     "@openzeppelin/contracts": "^5.1.0"
