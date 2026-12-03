@@ -128,7 +128,7 @@ abstract contract BadgeRegistry is BaseRewardCore {
     }
 
     /// @notice Whether `student` already holds a certificate badge for `eventId`.
-    function hasEventBadge(uint256 eventId, address student) external view returns (bool) {
+    function hasEventBadge(uint256 eventId, address student) external view virtual override returns (bool) {
         return _hasEventBadge[eventId][student];
     }
 }

@@ -204,6 +204,8 @@ interface IRewardSystem {
 
     function badgeCount() external view returns (uint256);
 
+    function hasEventBadge(uint256 eventId, address student) external view returns (bool);
+
     // =========================================================================
     // Module C (Member 3): Batch Issuance
     // =========================================================================
