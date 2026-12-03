@@ -27,9 +27,33 @@ npm test
 # 3. Start local Hardhat blockchain (Terminal 1)
 npm run node
 
-# 4. Deploy contract & export ABI to frontend (Terminal 2)
-npm run deploy:local
+# 4. Deploy contract, export ABI to frontend, and seed demo data (Terminal 2)
+npm run demo:local        # = deploy:local + seed:local
 
 # 5. Start React dev server (Terminal 3)
 npm run frontend:dev
 ```
+
+## Demo Data (Module C)
+
+`npm run seed:local` (run by `demo:local`) creates:
+
+| Account (Hardhat #) | Role |
+| :--- | :--- |
+| #0 | Admin (ENSIA) |
+| #1 | Issuer: AI Club |
+| #2 | Issuer: Cybersecurity Club |
+| #3, #4, #5 | Students Amina, Yacine, Lina |
+
+Events #1 and #2 are already used (Amina reaches Bronze). Event #3 "ENSIA Hackathon 2026 Finals" is left
+fresh for the CSV demo. Issued certificates are written to `demo/certificates/` (git-ignored), including a
+`TAMPERED-...json` copy to show the Public Verifier rejecting it.
+
+Sample CSVs in `demo/csv/`:
+- `hackathon_finalists.csv`: 10 valid rows (use with event #3 as issuer #1)
+- `solidity_workshop_attendees.csv`: 17 rows
+- `broken_example.csv`: bad address, duplicate row and missing ID, to show the preview validation
+
+Import account private keys from the `npm run node` output into MetaMask, and add the network
+`http://127.0.0.1:8545`, chain ID 31337 (the app's "Switch to Localhost" button can add it for you).
+After restarting the node, clear MetaMask's activity data (Settings → Advanced) to reset nonces.

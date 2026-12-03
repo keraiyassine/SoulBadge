@@ -1,190 +1,111 @@
 import React, { useCallback, useEffect, useState } from "react";
 import { useWeb3 } from "./context/Web3Context.jsx";
+import { Avatar, Note, short } from "./components/ui.jsx";
 import StudentPointsDashboard from "./modules/moduleA/StudentPointsDashboard.jsx";
 import IssuerConsole from "./modules/moduleA/IssuerConsole.jsx";
 import AdminConsole from "./modules/moduleA/AdminConsole.jsx";
-import ModuleBPlaceholder from "./modules/moduleB/ModuleBPlaceholder.jsx";
-import ModuleCPlaceholder from "./modules/moduleC/ModuleCPlaceholder.jsx";
-import "./modules/moduleA/moduleA.css";
+import BadgeGallery from "./modules/moduleB/BadgeGallery.jsx";
+import IssueBadgeForm from "./modules/moduleB/IssueBadgeForm.jsx";
+import PublicVerifier from "./modules/moduleB/PublicVerifier.jsx";
+import BatchUploader from "./modules/moduleC/BatchUploader.jsx";
+import ActivityTimeline from "./modules/moduleC/ActivityTimeline.jsx";
+
+const VERIFY_PARAM = new URLSearchParams(window.location.search).get("verify") || "";
+const PAGES = [
+  ["home", "My badges"],
+  ["issue", "Issue"],
+  ["admin", "Admin"],
+  ["verify", "Verify"],
+  ["activity", "Activity"],
+];
 
 export default function App() {
   const {
-    account,
-    chainId,
-    expectedChainId,
-    roles,
-    readContract,
-    connectWallet,
-    error,
-    contractAddress,
+    account, chainId, expectedChainId, roles, readContract, connectWallet, switchToLocalNetwork,
+    wrongNetwork, nodeOnline, contractFound, error, contractAddress,
   } = useWeb3();
-
-  const [activeTab, setActiveTab] = useState("dashboard");
+  const [page, setPage] = useState(VERIFY_PARAM ? "verify" : "home");
   const [events, setEvents] = useState([]);
   const [thresholds, setThresholds] = useState({ bronze: 100, silver: 300, gold: 600 });
   const [refreshKey, setRefreshKey] = useState(0);
+  const refresh = () => setRefreshKey((k) => k + 1);
 
-  // Automatically land on the most relevant workspace when a wallet connects
   useEffect(() => {
-    if (roles.isAdmin) setActiveTab("admin");
-    else if (roles.isIssuer) setActiveTab("issuer");
-    else if (account) setActiveTab("dashboard");
+    if (VERIFY_PARAM && !account) return;
+    setPage(roles.isAdmin ? "admin" : roles.isIssuer ? "issue" : "home");
   }, [account, roles.isAdmin, roles.isIssuer]);
 
-  const loadOnChainData = useCallback(async () => {
+  const load = useCallback(async () => {
     if (!readContract) return;
     try {
-      const [rawEvents, rawThresholds] = await Promise.all([
-        readContract.getAllEvents(),
-        readContract.getTierThresholds(),
-      ]);
-
-      setEvents(
-        rawEvents.map((e) => ({
-          eventId: Number(e.eventId),
-          name: e.name,
-          pointReward: Number(e.pointReward),
-          active: e.active,
-          creator: e.creator,
-          createdAt: Number(e.createdAt),
-        }))
-      );
-
-      setThresholds({
-        bronze: Number(rawThresholds.bronze),
-        silver: Number(rawThresholds.silver),
-        gold: Number(rawThresholds.gold),
-      });
+      const [list, t] = await Promise.all([readContract.getAllEvents(), readContract.getTierThresholds()]);
+      setEvents(list.map((e) => ({ eventId: Number(e.eventId), name: e.name, pointReward: Number(e.pointReward), active: e.active })));
+      setThresholds({ bronze: Number(t.bronze), silver: Number(t.silver), gold: Number(t.gold) });
     } catch {
-      // Local chain may not be running yet
+      setEvents([]);
     }
   }, [readContract]);
 
-  useEffect(() => {
-    loadOnChainData();
-  }, [loadOnChainData, refreshKey]);
+  useEffect(() => { load(); }, [load, refreshKey, contractFound]);
 
-  const triggerRefresh = () => setRefreshKey((k) => k + 1);
-
-  const roleLabel = roles.isAdmin
-    ? "Admin"
-    : roles.isIssuer
-      ? "Issuer"
-      : account
-        ? "Student"
-        : "Guest";
-
-  const wrongNetwork = chainId !== null && chainId !== expectedChainId;
+  const role = roles.isAdmin ? "Admin" : roles.isIssuer ? "Issuer" : "Student";
 
   return (
     <>
-      <header className="navbar">
-        <div className="navbar-inner">
-          <div className="brand">
-            <div className="brand-icon">SB</div>
-            <div>
-              <h1 className="brand-title">SoulBadge</h1>
-              <span className="brand-sub">ENSIA Tokenized Reward &amp; Credential System</span>
-            </div>
-          </div>
-
-          <div className="wallet-bar">
+      <header className="header">
+        <div className="header-inner">
+          <div className="logo">soulbadge<span>.</span></div>
+          <nav className="nav">
+            {PAGES.map(([id, label]) => (
+              <button key={id} className={page === id ? "active" : ""} onClick={() => setPage(id)}>{label}</button>
+            ))}
+          </nav>
+          <div className="header-right">
             {chainId !== null && (
-              <span className={`pill ${wrongNetwork ? "pill-network-warn" : "pill-network"}`}>
-                {wrongNetwork ? `Wrong Network (${chainId})` : `Localhost (${chainId})`}
+              <span className={`chip ${wrongNetwork ? "chip-bad" : ""}`}>
+                <span className="dot" />{wrongNetwork ? "Wrong network" : "Localhost"}
               </span>
             )}
-            <span className="pill pill-role">{roleLabel}</span>
             {account ? (
-              <span className="pill pill-address" title={account}>
-                {account.slice(0, 6)}...{account.slice(-4)}
+              <span className="chip" title={account}>
+                <Avatar address={account} />{short(account)}<span className="muted">· {role}</span>
               </span>
             ) : (
-              <button className="btn-connect" onClick={connectWallet}>
-                Connect MetaMask
-              </button>
+              <button className="btn btn-sm" onClick={connectWallet}>Connect wallet</button>
             )}
           </div>
         </div>
       </header>
 
-      <div className="app-shell">
+      <main className="main">
         {wrongNetwork && (
-          <div className="ma-alert ma-alert-error" style={{ marginBottom: 16 }}>
-            Please switch MetaMask to your local Hardhat network (Chain ID {expectedChainId}).
-          </div>
+          <Note type="error" action={<button className="btn btn-sm" onClick={switchToLocalNetwork}>Switch</button>}>
+            Your wallet is on chain {chainId}. SoulBadge runs on the local network (chain {expectedChainId}).
+          </Note>
         )}
-
-        {error && (
-          <div className="ma-alert ma-alert-error" style={{ marginBottom: 16 }}>
-            {error}
-          </div>
+        {nodeOnline === false && <Note type="error">The local blockchain is off. Start it with <code>npm run node</code>.</Note>}
+        {nodeOnline && (!contractAddress || contractFound === false) && (
+          <Note type="warning">Nothing is deployed on this node yet. Run <code>npm run demo:local</code>.</Note>
         )}
+        {error && <Note type="error">{error}</Note>}
 
-        {!contractAddress && (
-          <div className="ma-alert ma-alert-info" style={{ marginBottom: 16 }}>
-            Smart contract not deployed yet. Start your local node (<code>npm run node</code>) and
-            deploy (<code>npm run deploy:local</code>) to enable live blockchain interactions.
-          </div>
+        {page === "home" && (
+          <>
+            <StudentPointsDashboard thresholds={thresholds} refreshKey={refreshKey} />
+            <BadgeGallery events={events} refreshKey={refreshKey} />
+          </>
         )}
-
-        <nav className="nav-tabs" aria-label="Primary Navigation">
-          <button
-            className={`nav-tab ${activeTab === "dashboard" ? "active" : ""}`}
-            onClick={() => setActiveTab("dashboard")}
-          >
-            Student Dashboard
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "issuer" ? "active" : ""}`}
-            onClick={() => setActiveTab("issuer")}
-          >
-            Issuer Console
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "admin" ? "active" : ""}`}
-            onClick={() => setActiveTab("admin")}
-          >
-            Admin Console
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "verify" ? "active" : ""}`}
-            onClick={() => setActiveTab("verify")}
-          >
-            Public Verifier
-          </button>
-          <button
-            className={`nav-tab ${activeTab === "activity" ? "active" : ""}`}
-            onClick={() => setActiveTab("activity")}
-          >
-            Activity Log
-          </button>
-        </nav>
-
-        <main>
-          {activeTab === "dashboard" && (
-            <div className="ma-stack">
-              <StudentPointsDashboard thresholds={thresholds} refreshKey={refreshKey} />
-              <ModuleBPlaceholder mode="gallery" />
-            </div>
-          )}
-
-          {activeTab === "issuer" && (
-            <div className="ma-stack">
-              <IssuerConsole events={events} onRefresh={triggerRefresh} />
-              <ModuleCPlaceholder mode="batch" />
-            </div>
-          )}
-
-          {activeTab === "admin" && (
-            <AdminConsole thresholds={thresholds} onRefresh={triggerRefresh} />
-          )}
-
-          {activeTab === "verify" && <ModuleBPlaceholder mode="verifier" />}
-
-          {activeTab === "activity" && <ModuleCPlaceholder mode="timeline" />}
-        </main>
-      </div>
+        {page === "issue" && (
+          <>
+            <IssuerConsole events={events} onRefresh={refresh} />
+            <IssueBadgeForm events={events} onRefresh={refresh} />
+            <BatchUploader events={events} onRefresh={refresh} />
+          </>
+        )}
+        {page === "admin" && <AdminConsole thresholds={thresholds} onRefresh={refresh} />}
+        {page === "verify" && <PublicVerifier events={events} initialBadgeId={VERIFY_PARAM} />}
+        {page === "activity" && <ActivityTimeline refreshKey={refreshKey} />}
+      </main>
     </>
   );
 }
