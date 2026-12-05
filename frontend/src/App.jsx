@@ -31,7 +31,7 @@ export default function App() {
   const refresh = () => setRefreshKey((k) => k + 1);
 
   useEffect(() => {
-    if (VERIFY_PARAM && !account) return;
+    if (VERIFY_PARAM) return;
     setPage(roles.isAdmin ? "admin" : roles.isIssuer ? "issue" : "home");
   }, [account, roles.isAdmin, roles.isIssuer]);
 
