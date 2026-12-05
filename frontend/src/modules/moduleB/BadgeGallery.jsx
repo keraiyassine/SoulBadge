@@ -57,8 +57,14 @@ export default function BadgeGallery({ events = [], refreshKey }) {
             <li key={b.badgeId} className="item">
               <Medal badge={b} eventsById={eventsById} />
               <div className="item-main">
-                <div className="item-title">{badgeTitle(b, eventsById)}</div>
-                <div className="item-sub">{b.isTier ? "Tier" : "Certificate"} · {formatDate(b.issuedAt)}</div>
+                <div className="item-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span>{badgeTitle(b, eventsById)}</span>
+                  {b.revoked && <span className="status status-bad">Revoked</span>}
+                </div>
+                <div className="item-sub">
+                  {b.isTier ? "Tier" : "Certificate"} · {formatDate(b.issuedAt)}
+                  {b.revoked ? ` · Revoked: ${b.revocationReason}` : ""}
+                </div>
               </div>
               <div className="item-side">
                 {certs[b.badgeId] && (

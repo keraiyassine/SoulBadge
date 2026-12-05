@@ -15,6 +15,7 @@ const KINDS = {
   BadgeIssued: ["badges", (a) => Number(a.kind) === 1
     ? `${short(a.recipient)} reached ${TIER_NAMES[Number(a.tier)]}`
     : `${short(a.recipient)} received certificate #${a.badgeId}`],
+  BadgeRevoked: ["badges", (a) => `Badge #${a.badgeId} revoked (${a.reason})`],
   BatchBadgesIssued: ["badges", (a) => `${a.count} certificates issued in one go`],
 };
 const FILTERS = [["all", "All"], ["points", "Points"], ["badges", "Badges"], ["events", "Events"], ["people", "Roles"]];

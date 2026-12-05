@@ -6,6 +6,7 @@ import IssuerConsole from "./modules/moduleA/IssuerConsole.jsx";
 import AdminConsole from "./modules/moduleA/AdminConsole.jsx";
 import BadgeGallery from "./modules/moduleB/BadgeGallery.jsx";
 import IssueBadgeForm from "./modules/moduleB/IssueBadgeForm.jsx";
+import RevokeBadgeForm from "./modules/moduleB/RevokeBadgeForm.jsx";
 import PublicVerifier from "./modules/moduleB/PublicVerifier.jsx";
 import BatchUploader from "./modules/moduleC/BatchUploader.jsx";
 import ActivityTimeline from "./modules/moduleC/ActivityTimeline.jsx";
@@ -99,10 +100,16 @@ export default function App() {
           <>
             <IssuerConsole events={events} onRefresh={refresh} />
             <IssueBadgeForm events={events} onRefresh={refresh} />
+            <RevokeBadgeForm events={events} onRefresh={refresh} />
             <BatchUploader events={events} onRefresh={refresh} />
           </>
         )}
-        {page === "admin" && <AdminConsole thresholds={thresholds} onRefresh={refresh} />}
+        {page === "admin" && (
+          <>
+            <AdminConsole thresholds={thresholds} onRefresh={refresh} />
+            <RevokeBadgeForm events={events} onRefresh={refresh} />
+          </>
+        )}
         {page === "verify" && <PublicVerifier events={events} initialBadgeId={VERIFY_PARAM} />}
         {page === "activity" && <ActivityTimeline refreshKey={refreshKey} />}
       </main>

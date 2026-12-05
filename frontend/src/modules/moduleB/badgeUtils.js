@@ -9,6 +9,10 @@ export const toBadge = (b) => ({
   issuedAt: Number(b.issuedAt),
   isTier: Number(b.kind) === 1,
   tier: Number(b.tier),
+  revoked: Boolean(b.revoked),
+  revokedAt: Number(b.revokedAt || 0),
+  revokedBy: b.revokedBy || "",
+  revocationReason: b.revocationReason || "",
 });
 
 export const badgeTitle = (b, eventsById = {}) =>

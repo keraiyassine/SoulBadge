@@ -262,4 +262,126 @@ describe("Module B — Hashed Badges & Verification (Member 2)", function () {
       expect(await contract.verifyBadgeHash(badges[3].badgeId, goldHash)).to.equal(true);
     });
   });
+
+  describe("Auditable badge revocation with reason", function () {
+    async function issuedWithSecondIssuer() {
+      const ctx = await loadFixture(deployFixture);
+      const signers = await ethers.getSigners();
+      const issuer2 = signers[5];
+      await ctx.contract.addIssuer(issuer2.address);
+      const { certificate, metadataHash } = newCert(1);
+      await ctx.contract.connect(ctx.issuer).issueBadge(ctx.alice.address, 1, metadataHash);
+      return { ...ctx, issuer2, certificate, metadataHash };
+    }
+
+    it("lets the original issuer revoke a badge, preserves original record, and invalidates verifyBadgeHash", async function () {
+      const { contract, issuer, alice, metadataHash } = await issuedWithSecondIssuer();
+      const before = await contract.getBadge(1);
+      expect(before.revoked).to.equal(false);
+      expect(await contract.isBadgeRevoked(1)).to.equal(false);
+
+      await expect(contract.connect(issuer).revokeBadge(1, "Issued to wrong wallet"))
+        .to.emit(contract, "BadgeRevoked")
+        .withArgs(1n, alice.address, issuer.address, "Issued to wrong wallet", (t) => t > 0n);
+
+      const after = await contract.getBadge(1);
+      expect(after.revoked).to.equal(true);
+      expect(after.revokedAt).to.be.greaterThan(0n);
+      expect(after.revokedBy).to.equal(issuer.address);
+      expect(after.revocationReason).to.equal("Issued to wrong wallet");
+
+      // Original record remains immutable
+      expect(after.badgeId).to.equal(before.badgeId);
+      expect(after.recipient).to.equal(before.recipient);
+      expect(after.issuer).to.equal(before.issuer);
+      expect(after.eventId).to.equal(before.eventId);
+      expect(after.metadataHash).to.equal(before.metadataHash);
+      expect(after.issuedAt).to.equal(before.issuedAt);
+
+      // Verifier immediately flags revoked badge as invalid
+      expect(await contract.isBadgeRevoked(1)).to.equal(true);
+      expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
+    });
+
+    it("lets an admin revoke any issuer's badge", async function () {
+      const { contract, admin, alice, metadataHash } = await issuedWithSecondIssuer();
+
+      await expect(contract.connect(admin).revokeBadge(1, "Audit correction"))
+        .to.emit(contract, "BadgeRevoked")
+        .withArgs(1n, alice.address, admin.address, "Audit correction", (t) => t > 0n);
+
+      const b = await contract.getBadge(1);
+      expect(b.revoked).to.equal(true);
+      expect(b.revokedBy).to.equal(admin.address);
+      expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
+    });
+
+    it("blocks outsiders, other issuers, and removed original issuers from revoking", async function () {
+      const { contract, issuer, issuer2, outsider, alice } = await issuedWithSecondIssuer();
+
+      await expect(contract.connect(outsider).revokeBadge(1, "nope"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(outsider.address, 1n);
+
+      await expect(contract.connect(alice).revokeBadge(1, "nope"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(alice.address, 1n);
+
+      await expect(contract.connect(issuer2).revokeBadge(1, "not mine"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(issuer2.address, 1n);
+
+      await contract.removeIssuer(issuer.address);
+      await expect(contract.connect(issuer).revokeBadge(1, "revoked issuer"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(issuer.address, 1n);
+    });
+
+    it("validates badge existence, duplicate revocation, and reason bounds", async function () {
+      const { contract, issuer } = await issuedWithSecondIssuer();
+
+      await expect(contract.connect(issuer).revokeBadge(0, "bad id"))
+        .to.be.revertedWithCustomError(contract, "BadgeNotFound")
+        .withArgs(0n);
+      await expect(contract.connect(issuer).revokeBadge(99, "bad id"))
+        .to.be.revertedWithCustomError(contract, "BadgeNotFound")
+        .withArgs(99n);
+      await expect(contract.isBadgeRevoked(99))
+        .to.be.revertedWithCustomError(contract, "BadgeNotFound")
+        .withArgs(99n);
+
+      await expect(contract.connect(issuer).revokeBadge(1, ""))
+        .to.be.revertedWithCustomError(contract, "EmptyRevocationReason");
+
+      const tooLong = "a".repeat(201);
+      await expect(contract.connect(issuer).revokeBadge(1, tooLong))
+        .to.be.revertedWithCustomError(contract, "ReasonTooLong")
+        .withArgs(201n, 200n);
+
+      await contract.connect(issuer).revokeBadge(1, "Mistaken issuance");
+      await expect(contract.connect(issuer).revokeBadge(1, "Second time"))
+        .to.be.revertedWithCustomError(contract, "BadgeAlreadyRevoked")
+        .withArgs(1n);
+    });
+
+    it("allows re-issuing a corrected event certificate after revocation without reusing the revoked hash", async function () {
+      const { contract, issuer, alice, metadataHash } = await issuedWithSecondIssuer();
+
+      await contract.connect(issuer).revokeBadge(1, "Typo in student name");
+      expect(await contract.hasEventBadge(1, alice.address)).to.equal(false);
+
+      // Reusing the revoked hash is still forbidden
+      await expect(contract.connect(issuer).issueBadge(alice.address, 1, metadataHash))
+        .to.be.revertedWithCustomError(contract, "DuplicateBadge");
+
+      // Issuing a new corrected certificate succeeds
+      const corrected = newCert(1, "S2026001", "Alice Benali (Fixed)").metadataHash;
+      await expect(contract.connect(issuer).issueBadge(alice.address, 1, corrected))
+        .to.emit(contract, "BadgeIssued");
+
+      expect(await contract.hasEventBadge(1, alice.address)).to.equal(true);
+      expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
+      expect(await contract.verifyBadgeHash(2, corrected)).to.equal(true);
+    });
+  });
 });

@@ -44,6 +44,10 @@ interface IRewardSystem {
         uint256 issuedAt;
         BadgeKind kind;
         Tier tier;
+        bool revoked;
+        uint256 revokedAt;
+        address revokedBy;
+        string revocationReason;
     }
 
     struct TierThresholds {
@@ -68,6 +72,10 @@ interface IRewardSystem {
     error InvalidMetadataHash();
     error DuplicateBadge(address student, uint256 eventId, bytes32 metadataHash);
     error BadgeNotFound(uint256 badgeId);
+    error UnauthorizedRevoker(address caller, uint256 badgeId);
+    error BadgeAlreadyRevoked(uint256 badgeId);
+    error EmptyRevocationReason();
+    error ReasonTooLong(uint256 length, uint256 maxLength);
     error EmptyBatch();
     error BatchTooLarge(uint256 provided, uint256 maxAllowed);
     error ArrayLengthMismatch(uint256 studentsLength, uint256 hashesLength);
@@ -126,6 +134,14 @@ interface IRewardSystem {
         BadgeKind kind,
         Tier tier,
         uint256 issuedAt
+    );
+
+    event BadgeRevoked(
+        uint256 indexed badgeId,
+        address indexed recipient,
+        address indexed revokedBy,
+        string reason,
+        uint256 timestamp
     );
 
     event BatchPointsAwarded(
@@ -195,6 +211,10 @@ interface IRewardSystem {
         uint256 eventId,
         bytes32 metadataHash
     ) external returns (uint256 badgeId);
+
+    function revokeBadge(uint256 badgeId, string calldata reason) external;
+
+    function isBadgeRevoked(uint256 badgeId) external view returns (bool);
 
     function verifyBadgeHash(uint256 badgeId, bytes32 candidateHash) external view returns (bool);
 

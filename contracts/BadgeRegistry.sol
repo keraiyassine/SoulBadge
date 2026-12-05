@@ -13,6 +13,8 @@ import {BaseRewardCore} from "./BaseRewardCore.sol";
  *      Badge IDs start at 1, so 0 always means "no badge".
  */
 abstract contract BadgeRegistry is BaseRewardCore {
+    uint256 public constant MAX_REVOCATION_REASON_LENGTH = 200;
+
     // =========================================================================
     // Storage
     // =========================================================================
@@ -62,7 +64,11 @@ abstract contract BadgeRegistry is BaseRewardCore {
             metadataHash: metadataHash,
             issuedAt: block.timestamp,
             kind: kind,
-            tier: tier
+            tier: tier,
+            revoked: false,
+            revokedAt: 0,
+            revokedBy: address(0),
+            revocationReason: ""
         });
         _studentBadgeIds[student].push(badgeId);
 
@@ -92,17 +98,59 @@ abstract contract BadgeRegistry is BaseRewardCore {
         badgeId = _mintBadge(student, eventId, metadataHash, BadgeKind.EVENT, Tier.NONE);
     }
 
+    /**
+     * @notice Auditable revocation for mistakenly issued badges.
+     * @dev Only ADMIN_ROLE or the original active issuer may revoke. The original
+     *      badge record stays immutable on-chain while `revoked` is flagged true.
+     *      For EVENT badges, `_hasEventBadge` is cleared so a corrected certificate
+     *      can be re-issued, while `_hashUsed` stays set so the revoked file cannot
+     *      be re-anchored.
+     */
+    function revokeBadge(uint256 badgeId, string calldata reason) external virtual override {
+        if (badgeId == 0 || badgeId > _badgeCount) revert BadgeNotFound(badgeId);
+        Badge storage badge = _badges[badgeId];
+
+        bool allowed = hasRole(ADMIN_ROLE, msg.sender) ||
+            (hasRole(ISSUER_ROLE, msg.sender) && msg.sender == badge.issuer);
+        if (!allowed) revert UnauthorizedRevoker(msg.sender, badgeId);
+        if (badge.revoked) revert BadgeAlreadyRevoked(badgeId);
+
+        uint256 reasonLen = bytes(reason).length;
+        if (reasonLen == 0) revert EmptyRevocationReason();
+        if (reasonLen > MAX_REVOCATION_REASON_LENGTH) {
+            revert ReasonTooLong(reasonLen, MAX_REVOCATION_REASON_LENGTH);
+        }
+
+        badge.revoked = true;
+        badge.revokedAt = block.timestamp;
+        badge.revokedBy = msg.sender;
+        badge.revocationReason = reason;
+
+        if (badge.kind == BadgeKind.EVENT) {
+            _hasEventBadge[badge.eventId][badge.recipient] = false;
+        }
+
+        emit BadgeRevoked(badgeId, badge.recipient, msg.sender, reason, block.timestamp);
+    }
+
     // =========================================================================
     // Gas-Free Read Functions (used by the wallet-free Public Verifier)
     // =========================================================================
 
-    /// @notice True only if the badge exists and its stored hash equals `candidateHash`.
+    function isBadgeRevoked(uint256 badgeId) external view virtual override returns (bool) {
+        if (badgeId == 0 || badgeId > _badgeCount) revert BadgeNotFound(badgeId);
+        return _badges[badgeId].revoked;
+    }
+
+    /// @notice True only if the badge exists, is not revoked, and its stored hash equals `candidateHash`.
     function verifyBadgeHash(
         uint256 badgeId,
         bytes32 candidateHash
     ) external view virtual override returns (bool) {
         if (badgeId == 0 || badgeId > _badgeCount) return false;
-        return _badges[badgeId].metadataHash == candidateHash;
+        Badge storage badge = _badges[badgeId];
+        if (badge.revoked) return false;
+        return badge.metadataHash == candidateHash;
     }
 
     function getBadge(uint256 badgeId) external view virtual override returns (Badge memory) {
