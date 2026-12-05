@@ -1,9 +1,9 @@
 import React, { useEffect, useState } from "react";
 import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Address, Note, Panel, Spinner, useTx } from "../../components/ui.jsx";
-import { badgeTitle, formatDate, toBadge } from "./badgeUtils.js";
+import { badgeTitle, clubLabel, formatDate, toBadge } from "./badgeUtils.js";
 
-export default function RevokeBadgeForm({ events = [], onRefresh }) {
+export default function RevokeBadgeForm({ events = [], clubs = [], onRefresh }) {
   const { account, roles, readContract } = useWeb3();
   const { run, pending, note } = useTx();
   const [badgeId, setBadgeId] = useState("");
@@ -12,6 +12,7 @@ export default function RevokeBadgeForm({ events = [], onRefresh }) {
   const [lookupError, setLookupError] = useState("");
   const [reloadTick, setReloadTick] = useState(0);
   const eventsById = Object.fromEntries(events.map((e) => [e.eventId, e]));
+  const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
 
   useEffect(() => {
     const id = badgeId.trim();
@@ -38,10 +39,14 @@ export default function RevokeBadgeForm({ events = [], onRefresh }) {
     };
   }, [badgeId, readContract, reloadTick]);
 
+  const isClubAdminForBadge =
+    Boolean(preview && preview.clubId > 0 && roles.isClubAdmin) &&
+    roles.clubAdminClubId === preview.clubId;
   const isOriginalIssuer =
     Boolean(account && preview && roles.isIssuer) &&
-    preview.issuer.toLowerCase() === account.toLowerCase();
-  const canRevoke = roles.isAdmin || isOriginalIssuer;
+    preview.issuer.toLowerCase() === account.toLowerCase() &&
+    roles.issuerClubId === preview.clubId;
+  const canRevoke = roles.isAdmin || isClubAdminForBadge || isOriginalIssuer;
 
   function submit(e) {
     e.preventDefault();
@@ -63,7 +68,9 @@ export default function RevokeBadgeForm({ events = [], onRefresh }) {
       <form style={{ display: "flex", flexDirection: "column", gap: 14 }} onSubmit={submit}>
         {note}
         {preview && !preview.revoked && account && !canRevoke && (
-          <Note>Only an Admin or the original issuer can revoke badge #{preview.badgeId}; the contract will reject this wallet.</Note>
+          <Note>
+            Only the Super Admin, {preview.clubId > 0 ? `${clubLabel(preview.clubId, clubsById)}'s Club Admin, or the original issuer` : "not a club admin,"} can revoke badge #{preview.badgeId}; the contract will reject this wallet.
+          </Note>
         )}
         <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
           <label className="field" style={{ flex: 1, minWidth: 110 }}>Badge ID
@@ -108,7 +115,7 @@ export default function RevokeBadgeForm({ events = [], onRefresh }) {
               </span>
             </div>
             <div className="small muted">
-              Holder: <Address value={preview.recipient} /> · Issuer: <Address value={preview.issuer} />
+              Club: {clubLabel(preview.clubId, clubsById)} · Holder: <Address value={preview.recipient} /> · Issuer: <Address value={preview.issuer} />
             </div>
             {preview.revoked && (
               <div className="small" style={{ color: "var(--red)" }}>

@@ -26,8 +26,17 @@ interface IRewardSystem {
         TIER
     }
 
+    struct Club {
+        uint256 clubId;
+        string name;
+        address clubAdmin;
+        bool active;
+        uint256 createdAt;
+    }
+
     struct Event {
         uint256 eventId;
+        uint256 clubId;
         string name;
         uint256 pointReward;
         bool active;
@@ -40,6 +49,7 @@ interface IRewardSystem {
         address recipient;
         address issuer;
         uint256 eventId; // 0 for auto-minted tier badges
+        uint256 clubId; // 0 for global auto-minted tier badges
         bytes32 metadataHash; // keccak256 of salted off-chain JSON (zero PII on-chain)
         uint256 issuedAt;
         BadgeKind kind;
@@ -61,9 +71,16 @@ interface IRewardSystem {
     // =========================================================================
 
     error UnauthorizedAdmin(address caller);
+    error UnauthorizedClubAdmin(address caller);
     error UnauthorizedIssuer(address caller);
     error SoulboundNonTransferable();
     error ZeroAddress();
+    error EmptyClubName();
+    error ClubNotFound(uint256 clubId);
+    error ClubInactive(uint256 clubId);
+    error WalletAlreadyAssigned(address account);
+    error NotAnIssuer(address account);
+    error WrongClub(address caller, uint256 expectedClubId, uint256 actualClubId);
     error EmptyEventName();
     error InvalidPointReward();
     error EventNotFound(uint256 eventId);
@@ -86,11 +103,33 @@ interface IRewardSystem {
     // Events
     // =========================================================================
 
-    event IssuerAdded(address indexed issuer, address indexed admin);
-    event IssuerRemoved(address indexed issuer, address indexed admin);
+    event ClubRegistered(
+        uint256 indexed clubId,
+        string name,
+        address indexed clubAdmin,
+        address indexed admin,
+        uint256 timestamp
+    );
+
+    event ClubAdminUpdated(
+        uint256 indexed clubId,
+        address indexed previousAdmin,
+        address indexed newAdmin,
+        address updatedBy
+    );
+
+    event ClubStatusUpdated(
+        uint256 indexed clubId,
+        bool active,
+        address indexed updatedBy
+    );
+
+    event IssuerAdded(address indexed issuer, uint256 indexed clubId, address indexed addedBy);
+    event IssuerRemoved(address indexed issuer, uint256 indexed clubId, address indexed removedBy);
 
     event EventRegistered(
         uint256 indexed eventId,
+        uint256 indexed clubId,
         string name,
         uint256 pointReward,
         address indexed creator,
@@ -164,13 +203,39 @@ interface IRewardSystem {
 
     function ADMIN_ROLE() external view returns (bytes32);
 
+    function CLUB_ADMIN_ROLE() external view returns (bytes32);
+
     function ISSUER_ROLE() external view returns (bytes32);
 
     function MAX_BATCH_SIZE() external view returns (uint256);
 
     function isAdmin(address account) external view returns (bool);
 
+    function isClubAdmin(address account) external view returns (bool);
+
     function isIssuer(address account) external view returns (bool);
+
+    function getClubAdminClub(address account) external view returns (uint256);
+
+    function getIssuerClub(address account) external view returns (uint256);
+
+    // =========================================================================
+    // Multi-Club / Department Registry (Super Admin)
+    // =========================================================================
+
+    function registerClub(string calldata name, address clubAdmin) external returns (uint256 clubId);
+
+    function setClubAdmin(uint256 clubId, address newClubAdmin) external;
+
+    function removeClubAdmin(uint256 clubId) external;
+
+    function setClubActive(uint256 clubId, bool active) external;
+
+    function getClub(uint256 clubId) external view returns (Club memory);
+
+    function getAllClubs() external view returns (Club[] memory);
+
+    function clubCount() external view returns (uint256);
 
     // =========================================================================
     // Module A (Member 1): RBAC, Events & Soulbound Points

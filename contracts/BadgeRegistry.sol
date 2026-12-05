@@ -37,6 +37,7 @@ abstract contract BadgeRegistry is BaseRewardCore {
     function _mintBadge(
         address student,
         uint256 eventId,
+        uint256 clubId,
         bytes32 metadataHash,
         BadgeKind kind,
         Tier tier
@@ -61,6 +62,7 @@ abstract contract BadgeRegistry is BaseRewardCore {
             recipient: student,
             issuer: msg.sender,
             eventId: eventId,
+            clubId: clubId,
             metadataHash: metadataHash,
             issuedAt: block.timestamp,
             kind: kind,
@@ -88,31 +90,38 @@ abstract contract BadgeRegistry is BaseRewardCore {
     // Issuer Function
     // =========================================================================
 
-    /// @notice Issue a certificate badge for an active event, anchored by its salted hash.
+    /// @notice Issue a certificate badge for an active event belonging to the issuer's club.
     function issueBadge(
         address student,
         uint256 eventId,
         bytes32 metadataHash
     ) external virtual override onlyIssuer returns (uint256 badgeId) {
-        _requireActiveEvent(eventId);
-        badgeId = _mintBadge(student, eventId, metadataHash, BadgeKind.EVENT, Tier.NONE);
+        Event storage evt = _requireActiveEventForIssuer(eventId);
+        badgeId = _mintBadge(student, eventId, evt.clubId, metadataHash, BadgeKind.EVENT, Tier.NONE);
     }
 
     /**
      * @notice Auditable revocation for mistakenly issued badges.
-     * @dev Only ADMIN_ROLE or the original active issuer may revoke. The original
-     *      badge record stays immutable on-chain while `revoked` is flagged true.
-     *      For EVENT badges, `_hasEventBadge` is cleared so a corrected certificate
-     *      can be re-issued, while `_hashUsed` stays set so the revoked file cannot
-     *      be re-anchored.
+     * @dev Allowed for:
+     *      - Super Admin (`ADMIN_ROLE`): any badge across all clubs (including tier badges)
+     *      - Club Admin (`CLUB_ADMIN_ROLE`): any badge belonging to their own club
+     *      - Original active Club Issuer (`ISSUER_ROLE`): badges they issued for their own club
      */
     function revokeBadge(uint256 badgeId, string calldata reason) external virtual override {
         if (badgeId == 0 || badgeId > _badgeCount) revert BadgeNotFound(badgeId);
         Badge storage badge = _badges[badgeId];
 
-        bool allowed = hasRole(ADMIN_ROLE, msg.sender) ||
-            (hasRole(ISSUER_ROLE, msg.sender) && msg.sender == badge.issuer);
-        if (!allowed) revert UnauthorizedRevoker(msg.sender, badgeId);
+        bool isSuperAdmin = hasRole(ADMIN_ROLE, msg.sender);
+        bool isClubAdminForBadge = badge.clubId != 0 &&
+            hasRole(CLUB_ADMIN_ROLE, msg.sender) &&
+            _clubAdminOf[msg.sender] == badge.clubId;
+        bool isOriginalIssuer = hasRole(ISSUER_ROLE, msg.sender) &&
+            msg.sender == badge.issuer &&
+            _issuerClub[msg.sender] == badge.clubId;
+
+        if (!isSuperAdmin && !isClubAdminForBadge && !isOriginalIssuer) {
+            revert UnauthorizedRevoker(msg.sender, badgeId);
+        }
         if (badge.revoked) revert BadgeAlreadyRevoked(badgeId);
 
         uint256 reasonLen = bytes(reason).length;

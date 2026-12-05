@@ -3,10 +3,12 @@ const path = require("path");
 const hre = require("hardhat");
 
 async function main() {
-  const [admin, issuer1, issuer2, student1, student2, student3] =
-    await hre.ethers.getSigners();
+  const signers = await hre.ethers.getSigners();
+  const [admin, aiClubAdmin, cyberClubAdmin, student1, student2, student3] = signers;
+  const aiIssuer = signers[13];
+  const cyberIssuer = signers[14];
 
-  console.log("Deploying RewardSystem with Admin:", admin.address);
+  console.log("Deploying RewardSystem with Super Admin:", admin.address);
 
   const RewardSystem = await hre.ethers.getContractFactory("RewardSystem");
   const rewardSystem = await RewardSystem.deploy();
@@ -34,12 +36,14 @@ async function main() {
   console.log("Exported ABI & address to frontend/src/config/contract.json");
 
   console.log("\nLocal demo accounts:");
-  console.log("  Admin   :", admin.address);
-  console.log("  Issuer 1:", issuer1.address);
-  console.log("  Issuer 2:", issuer2.address);
-  console.log("  Student1:", student1.address);
-  console.log("  Student2:", student2.address);
-  console.log("  Student3:", student3.address);
+  console.log("  Super Admin       #0 :", admin.address);
+  console.log("  AI Club Admin     #1 :", aiClubAdmin.address);
+  console.log("  Cyber Club Admin  #2 :", cyberClubAdmin.address);
+  console.log("  AI Club Issuer    #13:", aiIssuer.address);
+  console.log("  Cyber Club Issuer #14:", cyberIssuer.address);
+  console.log("  Student 1 (Amina) #3 :", student1.address);
+  console.log("  Student 2 (Yacine)#4 :", student2.address);
+  console.log("  Student 3 (Lina)  #5 :", student3.address);
 }
 
 main().catch((error) => {

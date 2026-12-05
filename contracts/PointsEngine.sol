@@ -71,19 +71,37 @@ abstract contract PointsEngine is ERC20, BadgeRegistry {
     }
 
     // =========================================================================
-    // Role & Tier Threshold Management (ADMIN_ROLE)
+    // Club-Scoped Issuer & Global Tier Management
     // =========================================================================
 
-    function addIssuer(address account) external virtual override onlyAdmin {
+    /// @notice Only a Club Admin can add issuers, scoped strictly to their own club.
+    function addIssuer(address account) external virtual override onlyClubAdmin {
         if (account == address(0)) revert ZeroAddress();
+        uint256 clubId = _clubAdminOf[msg.sender];
+        _requireActiveClub(clubId);
+        _requireUnassigned(account);
+
+        _issuerClub[account] = clubId;
         _grantRole(ISSUER_ROLE, account);
-        emit IssuerAdded(account, msg.sender);
+        emit IssuerAdded(account, clubId, msg.sender);
     }
 
-    function removeIssuer(address account) external virtual override onlyAdmin {
+    /// @notice Super Admin can remove any issuer; a Club Admin can only remove issuers of their own club.
+    function removeIssuer(address account) external virtual override {
         if (account == address(0)) revert ZeroAddress();
+        bool superAdmin = hasRole(ADMIN_ROLE, msg.sender);
+        bool clubAdmin = hasRole(CLUB_ADMIN_ROLE, msg.sender);
+        if (!superAdmin && !clubAdmin) revert UnauthorizedClubAdmin(msg.sender);
+
+        uint256 clubId = _issuerClub[account];
+        if (!superAdmin && clubId != 0 && _clubAdminOf[msg.sender] != clubId) {
+            revert WrongClub(msg.sender, clubId, _clubAdminOf[msg.sender]);
+        }
+        if (clubId == 0) revert NotAnIssuer(account);
+
+        _issuerClub[account] = 0;
         _revokeRole(ISSUER_ROLE, account);
-        emit IssuerRemoved(account, msg.sender);
+        emit IssuerRemoved(account, clubId, msg.sender);
     }
 
     function setTierThresholds(
@@ -117,9 +135,13 @@ abstract contract PointsEngine is ERC20, BadgeRegistry {
         if (bytes(name).length == 0) revert EmptyEventName();
         if (pointReward == 0) revert InvalidPointReward();
 
+        uint256 clubId = _issuerClub[msg.sender];
+        _requireActiveClub(clubId);
+
         eventId = ++_eventCount;
         _events[eventId] = Event({
             eventId: eventId,
+            clubId: clubId,
             name: name,
             pointReward: pointReward,
             active: true,
@@ -127,21 +149,37 @@ abstract contract PointsEngine is ERC20, BadgeRegistry {
             createdAt: block.timestamp
         });
 
-        emit EventRegistered(eventId, name, pointReward, msg.sender, block.timestamp);
+        emit EventRegistered(eventId, clubId, name, pointReward, msg.sender, block.timestamp);
     }
 
     function setEventActive(
         uint256 eventId,
         bool active
-    ) external virtual override onlyIssuerOrAdmin {
+    ) external virtual override {
         if (eventId == 0 || eventId > _eventCount) revert EventNotFound(eventId);
-        _events[eventId].active = active;
+        Event storage evt = _events[eventId];
+
+        bool superAdmin = hasRole(ADMIN_ROLE, msg.sender);
+        bool sameClubAdmin = hasRole(CLUB_ADMIN_ROLE, msg.sender) && _clubAdminOf[msg.sender] == evt.clubId;
+        bool sameClubIssuer = hasRole(ISSUER_ROLE, msg.sender) && _issuerClub[msg.sender] == evt.clubId;
+
+        if (!superAdmin && !sameClubAdmin && !sameClubIssuer) {
+            if (hasRole(CLUB_ADMIN_ROLE, msg.sender)) {
+                revert WrongClub(msg.sender, evt.clubId, _clubAdminOf[msg.sender]);
+            }
+            if (hasRole(ISSUER_ROLE, msg.sender)) {
+                revert WrongClub(msg.sender, evt.clubId, _issuerClub[msg.sender]);
+            }
+            revert UnauthorizedIssuer(msg.sender);
+        }
+
+        evt.active = active;
         emit EventStatusUpdated(eventId, active, msg.sender);
     }
 
     function awardPoints(address student, uint256 eventId) external virtual override onlyIssuer {
         if (student == address(0)) revert ZeroAddress();
-        Event storage evt = _requireActiveEvent(eventId);
+        Event storage evt = _requireActiveEventForIssuer(eventId);
         _awardPointsForEvent(student, evt);
     }
 
@@ -203,6 +241,17 @@ abstract contract PointsEngine is ERC20, BadgeRegistry {
         if (!evt.active) revert EventInactive(eventId);
     }
 
+    function _requireActiveEventForIssuer(
+        uint256 eventId
+    ) internal view virtual override returns (Event storage evt) {
+        evt = _requireActiveEvent(eventId);
+        _requireActiveClub(evt.clubId);
+        uint256 callerClub = _issuerClub[msg.sender];
+        if (callerClub != evt.clubId) {
+            revert WrongClub(msg.sender, evt.clubId, callerClub);
+        }
+    }
+
     function _awardPointsForEvent(address student, Event storage evt) internal {
         uint256 eventId = evt.eventId;
         if (_hasClaimed[eventId][student]) {
@@ -237,7 +286,7 @@ abstract contract PointsEngine is ERC20, BadgeRegistry {
         _hasEarnedTier[student][tier] = true;
         bytes32 tierHash = keccak256(abi.encodePacked("SOULBADGE_TIER", student, uint8(tier)));
 
-        uint256 badgeId = _mintBadge(student, 0, tierHash, BadgeKind.TIER, tier);
+        uint256 badgeId = _mintBadge(student, 0, 0, tierHash, BadgeKind.TIER, tier);
         emit TierBadgeMinted(student, badgeId, tier, block.timestamp);
     }
 }

@@ -1,14 +1,12 @@
 /**
- * Module C — demo seed data. Run after deploy:  npm run seed:local
+ * Module C — demo seed data (Multi-Club 3-tier RBAC). Run after deploy:  npm run seed:local
  *
- *   Admin    : Hardhat account #0 (ENSIA administration)
- *   Issuer 1 : account #1 (AI Club)
- *   Issuer 2 : account #2 (Cybersecurity Club)
- *   Students : accounts #3, #4, #5 (same wallets as the first rows of demo/csv/*.csv)
- *   Events   : 2 workshops already used + 1 fresh hackathon left for the CSV demo
- *
- * Certificates issued here are written to demo/certificates/ so they can be
- * uploaded to the Public Verifier during the demo.
+ *   Super Admin      : Hardhat account #0 (ENSIA administration)
+ *   AI Club Admin    : account #1 (manages AI Club issuers & revocations)
+ *   Cyber Club Admin : account #2 (manages Cyber Club issuers & revocations)
+ *   AI Club Issuer   : account #13 (creates AI Club events, awards points & badges)
+ *   Cyber Club Issuer: account #14 (creates Cyber Club events, awards points & badges)
+ *   Students         : accounts #3, #4, #5 (same wallets as first rows of demo/csv/*.csv)
  */
 const fs = require("fs");
 const path = require("path");
@@ -22,22 +20,30 @@ async function main() {
   const config = require(path.join(__dirname, "..", "frontend", "src", "config", "contract.json"));
   if (!config.address) throw new Error("Deploy first: npm run deploy:local");
 
-  const [admin, aiClub, cyberClub, amina, yacine, lina] = await hre.ethers.getSigners();
+  const signers = await hre.ethers.getSigners();
+  const [admin, aiClubAdmin, cyberClubAdmin, amina, yacine, lina] = signers;
+  const aiIssuer = signers[13];
+  const cyberIssuer = signers[14];
+
   const c = await hre.ethers.getContractAt("RewardSystem", config.address, admin);
   const send = async (p) => (await p).wait();
 
-  console.log("Granting ISSUER_ROLE to the two clubs...");
-  await send(c.addIssuer(aiClub.address));
-  await send(c.addIssuer(cyberClub.address));
+  console.log("Registering campus clubs and Club Admins...");
+  await send(c.registerClub("AI Club", aiClubAdmin.address)); // clubId #1
+  await send(c.registerClub("Cybersecurity Club", cyberClubAdmin.address)); // clubId #2
 
-  console.log("Registering events...");
-  await send(c.connect(aiClub).registerEvent("AI Club Solidity Workshop", 60)); // #1
-  await send(c.connect(cyberClub).registerEvent("CyberSec CTF Night", 80)); // #2
-  await send(c.connect(aiClub).registerEvent("ENSIA Hackathon 2026 Finals", 120)); // #3, left for the CSV demo
+  console.log("Each Club Admin adding their own Club Issuer...");
+  await send(c.connect(aiClubAdmin).addIssuer(aiIssuer.address));
+  await send(c.connect(cyberClubAdmin).addIssuer(cyberIssuer.address));
+
+  console.log("Registering club-scoped events...");
+  await send(c.connect(aiIssuer).registerEvent("AI Club Solidity Workshop", 60)); // #1 (AI Club)
+  await send(c.connect(cyberIssuer).registerEvent("CyberSec CTF Night", 80)); // #2 (Cyber Club)
+  await send(c.connect(aiIssuer).registerEvent("ENSIA Hackathon 2026 Finals", 120)); // #3 (AI Club, for CSV demo)
 
   console.log("Awarding points...");
-  await send(c.connect(aiClub).batchAwardPoints([amina.address, yacine.address, lina.address], 1));
-  await send(c.connect(cyberClub).awardPoints(amina.address, 2)); // Amina: 140 pts -> Bronze
+  await send(c.connect(aiIssuer).batchAwardPoints([amina.address, yacine.address, lina.address], 1));
+  await send(c.connect(cyberIssuer).awardPoints(amina.address, 2)); // Amina: 140 pts -> Bronze
 
   console.log("Issuing certificate badges...");
   const outDir = path.join(__dirname, "..", "demo", "certificates");
@@ -50,7 +56,7 @@ async function main() {
     const { certificate, metadataHash } = cert.createCertificate({
       studentId, fullName, eventId: 1, eventName: "AI Club Solidity Workshop", recipient: signer.address,
     });
-    const receipt = await send(c.connect(aiClub).issueBadge(signer.address, 1, metadataHash));
+    const receipt = await send(c.connect(aiIssuer).issueBadge(signer.address, 1, metadataHash));
     const log = receipt.logs.map((l) => { try { return c.interface.parseLog(l); } catch { return null; } })
       .find((p) => p?.name === "BadgeIssued");
     const full = { ...certificate, badgeId: Number(log.args.badgeId), contract: config.address, chainId: config.chainId };
@@ -67,14 +73,16 @@ async function main() {
     fs.writeFileSync(path.join(outDir, `TAMPERED-${first}`), JSON.stringify(t, null, 2));
   }
 
-  console.log("\nDemo ready. Accounts (import their keys from the `npm run node` output into MetaMask):");
-  console.log("  Admin            #0", admin.address);
-  console.log("  AI Club issuer   #1", aiClub.address);
-  console.log("  Cyber Club issuer#2", cyberClub.address);
-  console.log("  Amina (Bronze)   #3", amina.address);
-  console.log("  Yacine           #4", yacine.address);
-  console.log("  Lina             #5", lina.address);
-  console.log("CSV demo: upload demo/csv/hackathon_finalists.csv for event #3 as the AI Club issuer.");
+  console.log("\nDemo ready. Accounts (import their keys from `npm run node` into MetaMask):");
+  console.log("  Super Admin       #0 ", admin.address);
+  console.log("  AI Club Admin     #1 ", aiClubAdmin.address);
+  console.log("  Cyber Club Admin  #2 ", cyberClubAdmin.address);
+  console.log("  AI Club Issuer    #13", aiIssuer.address);
+  console.log("  Cyber Club Issuer #14", cyberIssuer.address);
+  console.log("  Amina (Bronze)    #3 ", amina.address);
+  console.log("  Yacine            #4 ", yacine.address);
+  console.log("  Lina              #5 ", lina.address);
+  console.log("CSV demo: upload demo/csv/hackathon_finalists.csv for event #3 as the AI Club Issuer (#13).");
 }
 
 main().catch((e) => {

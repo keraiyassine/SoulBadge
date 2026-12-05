@@ -3,6 +3,7 @@ import { useWeb3 } from "./context/Web3Context.jsx";
 import { Avatar, Note, short } from "./components/ui.jsx";
 import StudentPointsDashboard from "./modules/moduleA/StudentPointsDashboard.jsx";
 import IssuerConsole from "./modules/moduleA/IssuerConsole.jsx";
+import ClubAdminConsole from "./modules/moduleA/ClubAdminConsole.jsx";
 import AdminConsole from "./modules/moduleA/AdminConsole.jsx";
 import BadgeGallery from "./modules/moduleB/BadgeGallery.jsx";
 import IssueBadgeForm from "./modules/moduleB/IssueBadgeForm.jsx";
@@ -15,7 +16,8 @@ const VERIFY_PARAM = new URLSearchParams(window.location.search).get("verify") |
 const PAGES = [
   ["home", "My badges"],
   ["issue", "Issue"],
-  ["admin", "Admin"],
+  ["club", "Club admin"],
+  ["admin", "Super admin"],
   ["verify", "Verify"],
   ["activity", "Activity"],
 ];
@@ -26,6 +28,7 @@ export default function App() {
     wrongNetwork, nodeOnline, contractFound, error, contractAddress,
   } = useWeb3();
   const [page, setPage] = useState(VERIFY_PARAM ? "verify" : "home");
+  const [clubs, setClubs] = useState([]);
   const [events, setEvents] = useState([]);
   const [thresholds, setThresholds] = useState({ bronze: 100, silver: 300, gold: 600 });
   const [refreshKey, setRefreshKey] = useState(0);
@@ -33,23 +36,44 @@ export default function App() {
 
   useEffect(() => {
     if (VERIFY_PARAM) return;
-    setPage(roles.isAdmin ? "admin" : roles.isIssuer ? "issue" : "home");
-  }, [account, roles.isAdmin, roles.isIssuer]);
+    setPage(roles.isAdmin ? "admin" : roles.isClubAdmin ? "club" : roles.isIssuer ? "issue" : "home");
+  }, [account, roles.isAdmin, roles.isClubAdmin, roles.isIssuer]);
 
   const load = useCallback(async () => {
     if (!readContract) return;
     try {
-      const [list, t] = await Promise.all([readContract.getAllEvents(), readContract.getTierThresholds()]);
-      setEvents(list.map((e) => ({ eventId: Number(e.eventId), name: e.name, pointReward: Number(e.pointReward), active: e.active })));
+      const [clubList, eventList, t] = await Promise.all([
+        readContract.getAllClubs(),
+        readContract.getAllEvents(),
+        readContract.getTierThresholds(),
+      ]);
+      setClubs(clubList.map((c) => ({ clubId: Number(c.clubId), name: c.name, clubAdmin: c.clubAdmin, active: c.active })));
+      setEvents(eventList.map((e) => ({
+        eventId: Number(e.eventId),
+        clubId: Number(e.clubId),
+        name: e.name,
+        pointReward: Number(e.pointReward),
+        active: e.active,
+      })));
       setThresholds({ bronze: Number(t.bronze), silver: Number(t.silver), gold: Number(t.gold) });
     } catch {
+      setClubs([]);
       setEvents([]);
     }
   }, [readContract]);
 
   useEffect(() => { load(); }, [load, refreshKey, contractFound]);
 
-  const role = roles.isAdmin ? "Admin" : roles.isIssuer ? "Issuer" : "Student";
+  const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
+  const myClubId = roles.isClubAdmin ? roles.clubAdminClubId : roles.isIssuer ? roles.issuerClubId : 0;
+  const myClubName = myClubId ? clubsById[myClubId]?.name || `Club #${myClubId}` : "";
+  const role = roles.isAdmin
+    ? "Super Admin"
+    : roles.isClubAdmin
+      ? `Club Admin · ${myClubName}`
+      : roles.isIssuer
+        ? `Issuer · ${myClubName}`
+        : "Student";
 
   return (
     <>
@@ -93,25 +117,31 @@ export default function App() {
         {page === "home" && (
           <>
             <StudentPointsDashboard thresholds={thresholds} refreshKey={refreshKey} />
-            <BadgeGallery events={events} refreshKey={refreshKey} />
+            <BadgeGallery events={events} clubs={clubs} refreshKey={refreshKey} />
           </>
         )}
         {page === "issue" && (
           <>
-            <IssuerConsole events={events} onRefresh={refresh} />
-            <IssueBadgeForm events={events} onRefresh={refresh} />
-            <RevokeBadgeForm events={events} onRefresh={refresh} />
-            <BatchUploader events={events} onRefresh={refresh} />
+            <IssuerConsole events={events} clubs={clubs} onRefresh={refresh} />
+            <IssueBadgeForm events={events} clubs={clubs} onRefresh={refresh} />
+            <RevokeBadgeForm events={events} clubs={clubs} onRefresh={refresh} />
+            <BatchUploader events={events} clubs={clubs} onRefresh={refresh} />
+          </>
+        )}
+        {page === "club" && (
+          <>
+            <ClubAdminConsole clubs={clubs} events={events} onRefresh={refresh} />
+            <RevokeBadgeForm events={events} clubs={clubs} onRefresh={refresh} />
           </>
         )}
         {page === "admin" && (
           <>
-            <AdminConsole thresholds={thresholds} onRefresh={refresh} />
-            <RevokeBadgeForm events={events} onRefresh={refresh} />
+            <AdminConsole clubs={clubs} thresholds={thresholds} onRefresh={refresh} />
+            <RevokeBadgeForm events={events} clubs={clubs} onRefresh={refresh} />
           </>
         )}
-        {page === "verify" && <PublicVerifier events={events} initialBadgeId={VERIFY_PARAM} />}
-        {page === "activity" && <ActivityTimeline refreshKey={refreshKey} />}
+        {page === "verify" && <PublicVerifier events={events} clubs={clubs} initialBadgeId={VERIFY_PARAM} />}
+        {page === "activity" && <ActivityTimeline clubs={clubs} refreshKey={refreshKey} />}
       </main>
     </>
   );

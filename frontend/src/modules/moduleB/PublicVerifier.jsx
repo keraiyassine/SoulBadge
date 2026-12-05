@@ -5,13 +5,14 @@ import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Address, Note, Panel, Spinner } from "../../components/ui.jsx";
 import { Medal } from "./BadgeGallery.jsx";
 import { hashFromCertificate } from "./certificate.js";
-import { badgeTitle, formatDate, toBadge, TIER_NAMES } from "./badgeUtils.js";
+import { badgeTitle, clubLabel, formatDate, toBadge, TIER_NAMES } from "./badgeUtils.js";
 
-function Facts({ badge, eventsById, cert }) {
+function Facts({ badge, eventsById, clubsById, cert }) {
   return (
     <dl className="facts">
       {cert && <><dt>Name</dt><dd>{cert.fullName}</dd><dt>Student ID</dt><dd>{cert.studentId}</dd></>}
       <dt>Badge</dt><dd>#{badge.badgeId} · {badgeTitle(badge, eventsById)}</dd>
+      <dt>Club</dt><dd>{clubLabel(badge.clubId, clubsById)}</dd>
       <dt>Status</dt>
       <dd>
         <span className={`status ${badge.revoked ? "status-bad" : "status-ok"}`}>
@@ -35,12 +36,13 @@ function Facts({ badge, eventsById, cert }) {
 
 const notFound = (err) => /BadgeNotFound/.test(err?.revert?.name || err?.message || "");
 
-export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
+export default function PublicVerifier({ events = [], clubs = [], initialBadgeId = "" }) {
   const { readContract, contractAddress } = useWeb3();
   const [query, setQuery] = useState(initialBadgeId);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const eventsById = Object.fromEntries(events.map((e) => [e.eventId, e]));
+  const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
 
   async function run(task) {
     if (!readContract) return;
@@ -127,7 +129,7 @@ export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
                 : "This certificate is not genuine"}
           </div>
           {result.reason && <div className="muted">{result.reason}</div>}
-          <Facts badge={result.badge} eventsById={eventsById} cert={result.valid || (result.revoked && result.hashMatches) ? result.cert : null} />
+          <Facts badge={result.badge} eventsById={eventsById} clubsById={clubsById} cert={result.valid || (result.revoked && result.hashMatches) ? result.cert : null} />
         </Panel>
       )}
 
@@ -137,7 +139,7 @@ export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
             {result.badge.revoked ? <ShieldAlert size={22} /> : <ShieldCheck size={22} />}
             {result.badge.revoked ? `Badge #${result.badge.badgeId} has been revoked` : `Badge #${result.badge.badgeId} exists`}
           </div>
-          <Facts badge={result.badge} eventsById={eventsById} />
+          <Facts badge={result.badge} eventsById={eventsById} clubsById={clubsById} />
           {!result.badge.revoked && (
             <div className="muted small">To confirm who it belongs to, upload the holder's certificate file.</div>
           )}
@@ -154,7 +156,7 @@ export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
                   <div className="item-main">
                     <div className="item-title">{badgeTitle(b, eventsById)}</div>
                     <div className="item-sub">
-                      #{b.badgeId} · {formatDate(b.issuedAt)}
+                      #{b.badgeId} · {clubLabel(b.clubId, clubsById)} · {formatDate(b.issuedAt)}
                       {b.revoked ? ` · Revoked: ${b.revocationReason}` : ""}
                     </div>
                   </div>

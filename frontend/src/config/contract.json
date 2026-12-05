@@ -97,6 +97,28 @@
     {
       "inputs": [
         {
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        }
+      ],
+      "name": "ClubInactive",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        }
+      ],
+      "name": "ClubNotFound",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
           "internalType": "address",
           "name": "student",
           "type": "address"
@@ -219,6 +241,11 @@
     },
     {
       "inputs": [],
+      "name": "EmptyClubName",
+      "type": "error"
+    },
+    {
+      "inputs": [],
       "name": "EmptyEventName",
       "type": "error"
     },
@@ -283,6 +310,17 @@
     {
       "inputs": [
         {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "NotAnIssuer",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
           "internalType": "uint256",
           "name": "length",
           "type": "uint256"
@@ -320,6 +358,17 @@
           "type": "address"
         }
       ],
+      "name": "UnauthorizedClubAdmin",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "caller",
+          "type": "address"
+        }
+      ],
       "name": "UnauthorizedIssuer",
       "type": "error"
     },
@@ -337,6 +386,38 @@
         }
       ],
       "name": "UnauthorizedRevoker",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "WalletAlreadyAssigned",
+      "type": "error"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "caller",
+          "type": "address"
+        },
+        {
+          "internalType": "uint256",
+          "name": "expectedClubId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "uint256",
+          "name": "actualClubId",
+          "type": "uint256"
+        }
+      ],
+      "name": "WrongClub",
       "type": "error"
     },
     {
@@ -529,7 +610,106 @@
         {
           "indexed": true,
           "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "previousAdmin",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "newAdmin",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "address",
+          "name": "updatedBy",
+          "type": "address"
+        }
+      ],
+      "name": "ClubAdminUpdated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "string",
+          "name": "name",
+          "type": "string"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "clubAdmin",
+          "type": "address"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "admin",
+          "type": "address"
+        },
+        {
+          "indexed": false,
+          "internalType": "uint256",
+          "name": "timestamp",
+          "type": "uint256"
+        }
+      ],
+      "name": "ClubRegistered",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        },
+        {
+          "indexed": false,
+          "internalType": "bool",
+          "name": "active",
+          "type": "bool"
+        },
+        {
+          "indexed": true,
+          "internalType": "address",
+          "name": "updatedBy",
+          "type": "address"
+        }
+      ],
+      "name": "ClubStatusUpdated",
+      "type": "event"
+    },
+    {
+      "anonymous": false,
+      "inputs": [
+        {
+          "indexed": true,
+          "internalType": "uint256",
           "name": "eventId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
+          "internalType": "uint256",
+          "name": "clubId",
           "type": "uint256"
         },
         {
@@ -596,8 +776,14 @@
         },
         {
           "indexed": true,
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
           "internalType": "address",
-          "name": "admin",
+          "name": "addedBy",
           "type": "address"
         }
       ],
@@ -615,8 +801,14 @@
         },
         {
           "indexed": true,
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        },
+        {
+          "indexed": true,
           "internalType": "address",
-          "name": "admin",
+          "name": "removedBy",
           "type": "address"
         }
       ],
@@ -825,6 +1017,19 @@
     {
       "inputs": [],
       "name": "ADMIN_ROLE",
+      "outputs": [
+        {
+          "internalType": "bytes32",
+          "name": "",
+          "type": "bytes32"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
+      "name": "CLUB_ADMIN_ROLE",
       "outputs": [
         {
           "internalType": "bytes32",
@@ -1047,6 +1252,19 @@
     },
     {
       "inputs": [],
+      "name": "clubCount",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
       "name": "decimals",
       "outputs": [
         {
@@ -1073,6 +1291,46 @@
     },
     {
       "inputs": [],
+      "name": "getAllClubs",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "clubId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "string",
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "internalType": "address",
+              "name": "clubAdmin",
+              "type": "address"
+            },
+            {
+              "internalType": "bool",
+              "name": "active",
+              "type": "bool"
+            },
+            {
+              "internalType": "uint256",
+              "name": "createdAt",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct IRewardSystem.Club[]",
+          "name": "",
+          "type": "tuple[]"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [],
       "name": "getAllEvents",
       "outputs": [
         {
@@ -1080,6 +1338,11 @@
             {
               "internalType": "uint256",
               "name": "eventId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "clubId",
               "type": "uint256"
             },
             {
@@ -1149,6 +1412,11 @@
               "type": "uint256"
             },
             {
+              "internalType": "uint256",
+              "name": "clubId",
+              "type": "uint256"
+            },
+            {
               "internalType": "bytes32",
               "name": "metadataHash",
               "type": "bytes32"
@@ -1201,6 +1469,71 @@
       "inputs": [
         {
           "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        }
+      ],
+      "name": "getClub",
+      "outputs": [
+        {
+          "components": [
+            {
+              "internalType": "uint256",
+              "name": "clubId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "string",
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "internalType": "address",
+              "name": "clubAdmin",
+              "type": "address"
+            },
+            {
+              "internalType": "bool",
+              "name": "active",
+              "type": "bool"
+            },
+            {
+              "internalType": "uint256",
+              "name": "createdAt",
+              "type": "uint256"
+            }
+          ],
+          "internalType": "struct IRewardSystem.Club",
+          "name": "",
+          "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "getClubAdminClub",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
           "name": "eventId",
           "type": "uint256"
         }
@@ -1212,6 +1545,11 @@
             {
               "internalType": "uint256",
               "name": "eventId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "clubId",
               "type": "uint256"
             },
             {
@@ -1243,6 +1581,25 @@
           "internalType": "struct IRewardSystem.Event",
           "name": "",
           "type": "tuple"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
+      "name": "getIssuerClub",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "",
+          "type": "uint256"
         }
       ],
       "stateMutability": "view",
@@ -1297,6 +1654,11 @@
             {
               "internalType": "uint256",
               "name": "eventId",
+              "type": "uint256"
+            },
+            {
+              "internalType": "uint256",
+              "name": "clubId",
               "type": "uint256"
             },
             {
@@ -1557,6 +1919,25 @@
           "type": "address"
         }
       ],
+      "name": "isClubAdmin",
+      "outputs": [
+        {
+          "internalType": "bool",
+          "name": "",
+          "type": "bool"
+        }
+      ],
+      "stateMutability": "view",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "address",
+          "name": "account",
+          "type": "address"
+        }
+      ],
       "name": "isIssuer",
       "outputs": [
         {
@@ -1618,6 +1999,30 @@
           "type": "string"
         },
         {
+          "internalType": "address",
+          "name": "clubAdmin",
+          "type": "address"
+        }
+      ],
+      "name": "registerClub",
+      "outputs": [
+        {
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        }
+      ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "string",
+          "name": "name",
+          "type": "string"
+        },
+        {
           "internalType": "uint256",
           "name": "pointReward",
           "type": "uint256"
@@ -1631,6 +2036,19 @@
           "type": "uint256"
         }
       ],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        }
+      ],
+      "name": "removeClubAdmin",
+      "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"
     },
@@ -1697,6 +2115,42 @@
         }
       ],
       "name": "revokeRole",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "bool",
+          "name": "active",
+          "type": "bool"
+        }
+      ],
+      "name": "setClubActive",
+      "outputs": [],
+      "stateMutability": "nonpayable",
+      "type": "function"
+    },
+    {
+      "inputs": [
+        {
+          "internalType": "uint256",
+          "name": "clubId",
+          "type": "uint256"
+        },
+        {
+          "internalType": "address",
+          "name": "newClubAdmin",
+          "type": "address"
+        }
+      ],
+      "name": "setClubAdmin",
       "outputs": [],
       "stateMutability": "nonpayable",
       "type": "function"

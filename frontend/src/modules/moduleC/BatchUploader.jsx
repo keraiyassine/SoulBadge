@@ -16,7 +16,7 @@ function zipCertificates(eventId, certs) {
   downloadFile(`event-${eventId}-certificates.zip`, new Blob([zipSync(files)], { type: "application/zip" }));
 }
 
-export default function BatchUploader({ events, onRefresh }) {
+export default function BatchUploader({ events, clubs = [], onRefresh }) {
   const { readContract, writeContract, contractAddress, expectedChainId, roles } = useWeb3();
   const [eventId, setEventId] = useState("");
   const [fileName, setFileName] = useState("");
@@ -29,6 +29,8 @@ export default function BatchUploader({ events, onRefresh }) {
   const [pending, setPending] = useState(false);
   const [note, setNote] = useState(null);
   const [issued, setIssued] = useState([]);
+  const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
+  const eligibleEvents = events.filter((e) => e.active && (!roles.isIssuer || e.clubId === roles.issuerClubId));
   const event = events.find((e) => String(e.eventId) === eventId);
 
   useEffect(() => {
@@ -127,7 +129,11 @@ export default function BatchUploader({ events, onRefresh }) {
             <select className="input" value={eventId} disabled={pending}
               onChange={(e) => { setEventId(e.target.value); setVersion((v) => v + 1); }}>
               <option value="">Choose…</option>
-              {events.filter((e) => e.active).map((e) => <option key={e.eventId} value={e.eventId}>{e.name} ({e.pointReward})</option>)}
+              {eligibleEvents.map((e) => (
+                <option key={e.eventId} value={e.eventId}>
+                  {e.name} ({e.pointReward}){!roles.isIssuer && clubsById[e.clubId] ? ` · ${clubsById[e.clubId].name}` : ""}
+                </option>
+              ))}
             </select>
           </label>
           <span className="btn btn-secondary file-pick">
