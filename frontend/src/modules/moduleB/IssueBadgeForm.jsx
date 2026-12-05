@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ethers } from "ethers";
 import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Panel, Spinner, useTx } from "../../components/ui.jsx";
@@ -15,6 +15,10 @@ export default function IssueBadgeForm({ events, clubs = [], onRefresh }) {
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
   const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
   const eligibleEvents = events.filter((e) => e.active && (!roles.isIssuer || e.clubId === roles.issuerClubId));
+
+  useEffect(() => {
+    setForm((prev) => (prev.eventId ? { ...prev, eventId: "" } : prev));
+  }, [roles.issuerClubId]);
 
   function submit(e) {
     e.preventDefault();

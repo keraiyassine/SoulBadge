@@ -17,7 +17,7 @@ function zipCertificates(eventId, certs) {
 }
 
 export default function BatchUploader({ events, clubs = [], onRefresh }) {
-  const { readContract, writeContract, contractAddress, expectedChainId, roles } = useWeb3();
+  const { account, readContract, writeContract, contractAddress, expectedChainId, roles } = useWeb3();
   const [eventId, setEventId] = useState("");
   const [fileName, setFileName] = useState("");
   const [rows, setRows] = useState([]);
@@ -36,6 +36,10 @@ export default function BatchUploader({ events, clubs = [], onRefresh }) {
   useEffect(() => {
     readContract?.MAX_BATCH_SIZE().then((n) => setMaxBatch(Number(n))).catch(() => {});
   }, [readContract]);
+
+  useEffect(() => {
+    setEventId("");
+  }, [roles.issuerClubId]);
 
   useEffect(() => {
     if (!readContract || !eventId || !rows.length) return;
@@ -72,7 +76,8 @@ export default function BatchUploader({ events, clubs = [], onRefresh }) {
     }
   }
 
-  const valid = rows.filter((r) => !r.problems.length);
+  const isSelf = (r) => Boolean(account && r.wallet.toLowerCase() === account.toLowerCase());
+  const valid = rows.filter((r) => !r.problems.length && !isSelf(r));
   const pointRows = withPoints ? valid.filter((r) => !r.claimed) : [];
   const badgeRows = withBadges ? valid.filter((r) => !r.hasBadge) : [];
   const txCount = Math.ceil(pointRows.length / maxBatch) + Math.ceil(badgeRows.length / maxBatch);
@@ -109,6 +114,7 @@ export default function BatchUploader({ events, clubs = [], onRefresh }) {
 
   function state(r) {
     if (r.problems.length) return <span className="status status-bad">{r.problems.join(", ")}</span>;
+    if (isSelf(r)) return <span className="status status-skip">Skipped, issuer cannot self-award</span>;
     if (!eventId) return <span className="status">Waiting for event</span>;
     const done = [withPoints && r.claimed && "has points", withBadges && r.hasBadge && "has certificate"].filter(Boolean);
     if (done.length) return <span className="status status-skip">Skipped, {done.join(" and ")}</span>;
