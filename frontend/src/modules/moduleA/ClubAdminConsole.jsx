@@ -88,14 +88,24 @@ export default function ClubAdminConsole({ clubs = [], events = [], onRefresh })
         <div style={{ display: "flex", gap: 8 }}>
           <button
             className="btn"
-            disabled={issuerTx.pending || !ethers.isAddress(wallet.trim()) || walletStatus?.issuerClubId > 0}
+            disabled={
+              issuerTx.pending ||
+              !ethers.isAddress(wallet.trim()) ||
+              walletStatus?.isSuperAdmin ||
+              walletStatus?.clubAdminClubId > 0 ||
+              walletStatus?.issuerClubId > 0
+            }
             onClick={addIssuer}
           >
             {issuerTx.pending && <Spinner />}Add issuer
           </button>
           <button
             className="btn btn-secondary"
-            disabled={issuerTx.pending || !ethers.isAddress(wallet.trim())}
+            disabled={
+              issuerTx.pending ||
+              !ethers.isAddress(wallet.trim()) ||
+              (roles.isClubAdmin && walletStatus !== null && walletStatus.issuerClubId !== roles.clubAdminClubId)
+            }
             onClick={removeIssuer}
           >
             Remove issuer

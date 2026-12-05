@@ -39,11 +39,12 @@ export default function RevokeBadgeForm({ events = [], clubs = [], onRefresh }) 
     };
   }, [badgeId, readContract, reloadTick]);
 
+  const clubIsActive = !preview || preview.clubId === 0 || clubsById[preview.clubId]?.active !== false;
   const isClubAdminForBadge =
-    Boolean(preview && preview.clubId > 0 && roles.isClubAdmin) &&
+    Boolean(preview && preview.clubId > 0 && clubIsActive && roles.isClubAdmin) &&
     roles.clubAdminClubId === preview.clubId;
   const isOriginalIssuer =
-    Boolean(account && preview && roles.isIssuer) &&
+    Boolean(account && preview && clubIsActive && roles.isIssuer) &&
     preview.issuer.toLowerCase() === account.toLowerCase() &&
     roles.issuerClubId === preview.clubId;
   const canRevoke = roles.isAdmin || isClubAdminForBadge || isOriginalIssuer;
@@ -67,9 +68,16 @@ export default function RevokeBadgeForm({ events = [], clubs = [], onRefresh }) 
     <Panel title="Revoke badge">
       <form style={{ display: "flex", flexDirection: "column", gap: 14 }} onSubmit={submit}>
         {note}
-        {preview && !preview.revoked && account && !canRevoke && (
+        {preview && preview.isTier && (
           <Note>
-            Only the Super Admin, {preview.clubId > 0 ? `${clubLabel(preview.clubId, clubsById)}'s Club Admin, or the original issuer` : "not a club admin,"} can revoke badge #{preview.badgeId}; the contract will reject this wallet.
+            Badge #{preview.badgeId} is a global milestone tier badge derived from immutable soulbound points and cannot be revoked.
+          </Note>
+        )}
+        {preview && !preview.isTier && !preview.revoked && account && !canRevoke && (
+          <Note>
+            {clubIsActive
+              ? `Only the Super Admin, ${clubLabel(preview.clubId, clubsById)}'s Club Admin, or the original issuer can revoke badge #${preview.badgeId}; the contract will reject this wallet.`
+              : `${clubLabel(preview.clubId, clubsById)} is currently paused — only the Super Admin can revoke badge #${preview.badgeId}.`}
           </Note>
         )}
         <div style={{ display: "flex", gap: 10, alignItems: "flex-end", flexWrap: "wrap" }}>
@@ -98,10 +106,13 @@ export default function RevokeBadgeForm({ events = [], clubs = [], onRefresh }) 
           </label>
           <button
             className="btn"
-            disabled={pending || !badgeId.trim() || !reason.trim() || preview?.revoked}
+            disabled={pending || !badgeId.trim() || !reason.trim() || preview?.revoked || preview?.isTier}
           >
             {pending && <Spinner />}Revoke badge
           </button>
+        </div>
+        <div className="small muted">
+          Revocation reasons are stored publicly on-chain — never include student names, emails, or student IDs.
         </div>
 
         {lookupError && <div className="small muted">{lookupError}</div>}
