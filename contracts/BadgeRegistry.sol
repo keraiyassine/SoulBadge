@@ -13,6 +13,8 @@ import {BaseRewardCore} from "./BaseRewardCore.sol";
  *      Badge IDs start at 1, so 0 always means "no badge".
  */
 abstract contract BadgeRegistry is BaseRewardCore {
+    uint256 public constant MAX_REVOCATION_REASON_LENGTH = 200;
+
     // =========================================================================
     // Storage
     // =========================================================================
@@ -35,6 +37,7 @@ abstract contract BadgeRegistry is BaseRewardCore {
     function _mintBadge(
         address student,
         uint256 eventId,
+        uint256 clubId,
         bytes32 metadataHash,
         BadgeKind kind,
         Tier tier
@@ -59,10 +62,15 @@ abstract contract BadgeRegistry is BaseRewardCore {
             recipient: student,
             issuer: msg.sender,
             eventId: eventId,
+            clubId: clubId,
             metadataHash: metadataHash,
             issuedAt: block.timestamp,
             kind: kind,
-            tier: tier
+            tier: tier,
+            revoked: false,
+            revokedAt: 0,
+            revokedBy: address(0),
+            revocationReason: ""
         });
         _studentBadgeIds[student].push(badgeId);
 
@@ -82,27 +90,76 @@ abstract contract BadgeRegistry is BaseRewardCore {
     // Issuer Function
     // =========================================================================
 
-    /// @notice Issue a certificate badge for an active event, anchored by its salted hash.
+    /// @notice Issue a certificate badge for an active event belonging to the issuer's club.
     function issueBadge(
         address student,
         uint256 eventId,
         bytes32 metadataHash
     ) external virtual override onlyIssuer returns (uint256 badgeId) {
-        _requireActiveEvent(eventId);
-        badgeId = _mintBadge(student, eventId, metadataHash, BadgeKind.EVENT, Tier.NONE);
+        Event storage evt = _requireActiveEventForIssuer(eventId);
+        badgeId = _mintBadge(student, eventId, evt.clubId, metadataHash, BadgeKind.EVENT, Tier.NONE);
+    }
+
+    /**
+     * @notice Auditable revocation for mistakenly issued badges.
+     * @dev Allowed for:
+     *      - Super Admin (`ADMIN_ROLE`): any badge across all clubs (including tier badges)
+     *      - Club Admin (`CLUB_ADMIN_ROLE`): any badge belonging to their own club
+     *      - Original active Club Issuer (`ISSUER_ROLE`): badges they issued for their own club
+     */
+    function revokeBadge(uint256 badgeId, string calldata reason) external virtual override {
+        if (badgeId == 0 || badgeId > _badgeCount) revert BadgeNotFound(badgeId);
+        Badge storage badge = _badges[badgeId];
+
+        bool isSuperAdmin = hasRole(ADMIN_ROLE, msg.sender);
+        bool isClubAdminForBadge = badge.clubId != 0 &&
+            hasRole(CLUB_ADMIN_ROLE, msg.sender) &&
+            _clubAdminOf[msg.sender] == badge.clubId;
+        bool isOriginalIssuer = hasRole(ISSUER_ROLE, msg.sender) &&
+            msg.sender == badge.issuer &&
+            _issuerClub[msg.sender] == badge.clubId;
+
+        if (!isSuperAdmin && !isClubAdminForBadge && !isOriginalIssuer) {
+            revert UnauthorizedRevoker(msg.sender, badgeId);
+        }
+        if (badge.revoked) revert BadgeAlreadyRevoked(badgeId);
+
+        uint256 reasonLen = bytes(reason).length;
+        if (reasonLen == 0) revert EmptyRevocationReason();
+        if (reasonLen > MAX_REVOCATION_REASON_LENGTH) {
+            revert ReasonTooLong(reasonLen, MAX_REVOCATION_REASON_LENGTH);
+        }
+
+        badge.revoked = true;
+        badge.revokedAt = block.timestamp;
+        badge.revokedBy = msg.sender;
+        badge.revocationReason = reason;
+
+        if (badge.kind == BadgeKind.EVENT) {
+            _hasEventBadge[badge.eventId][badge.recipient] = false;
+        }
+
+        emit BadgeRevoked(badgeId, badge.recipient, msg.sender, reason, block.timestamp);
     }
 
     // =========================================================================
     // Gas-Free Read Functions (used by the wallet-free Public Verifier)
     // =========================================================================
 
-    /// @notice True only if the badge exists and its stored hash equals `candidateHash`.
+    function isBadgeRevoked(uint256 badgeId) external view virtual override returns (bool) {
+        if (badgeId == 0 || badgeId > _badgeCount) revert BadgeNotFound(badgeId);
+        return _badges[badgeId].revoked;
+    }
+
+    /// @notice True only if the badge exists, is not revoked, and its stored hash equals `candidateHash`.
     function verifyBadgeHash(
         uint256 badgeId,
         bytes32 candidateHash
     ) external view virtual override returns (bool) {
         if (badgeId == 0 || badgeId > _badgeCount) return false;
-        return _badges[badgeId].metadataHash == candidateHash;
+        Badge storage badge = _badges[badgeId];
+        if (badge.revoked) return false;
+        return badge.metadataHash == candidateHash;
     }
 
     function getBadge(uint256 badgeId) external view virtual override returns (Badge memory) {

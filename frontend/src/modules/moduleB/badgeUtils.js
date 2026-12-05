@@ -5,11 +5,19 @@ export const toBadge = (b) => ({
   recipient: b.recipient,
   issuer: b.issuer,
   eventId: Number(b.eventId),
+  clubId: Number(b.clubId || 0),
   metadataHash: b.metadataHash,
   issuedAt: Number(b.issuedAt),
   isTier: Number(b.kind) === 1,
   tier: Number(b.tier),
+  revoked: Boolean(b.revoked),
+  revokedAt: Number(b.revokedAt || 0),
+  revokedBy: b.revokedBy || "",
+  revocationReason: b.revocationReason || "",
 });
+
+export const clubLabel = (clubId, clubsById = {}) =>
+  clubId ? clubsById[clubId]?.name || `Club #${clubId}` : "Global milestone";
 
 export const badgeTitle = (b, eventsById = {}) =>
   b.isTier ? `${TIER_NAMES[b.tier]} milestone` : eventsById[b.eventId]?.name || `Event #${b.eventId}`;

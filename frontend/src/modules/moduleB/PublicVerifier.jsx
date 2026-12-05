@@ -5,13 +5,27 @@ import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Address, Note, Panel, Spinner } from "../../components/ui.jsx";
 import { Medal } from "./BadgeGallery.jsx";
 import { hashFromCertificate } from "./certificate.js";
-import { badgeTitle, formatDate, toBadge, TIER_NAMES } from "./badgeUtils.js";
+import { badgeTitle, clubLabel, formatDate, toBadge, TIER_NAMES } from "./badgeUtils.js";
 
-function Facts({ badge, eventsById, cert }) {
+function Facts({ badge, eventsById, clubsById, cert }) {
   return (
     <dl className="facts">
       {cert && <><dt>Name</dt><dd>{cert.fullName}</dd><dt>Student ID</dt><dd>{cert.studentId}</dd></>}
       <dt>Badge</dt><dd>#{badge.badgeId} · {badgeTitle(badge, eventsById)}</dd>
+      <dt>Club</dt><dd>{clubLabel(badge.clubId, clubsById)}</dd>
+      <dt>Status</dt>
+      <dd>
+        <span className={`status ${badge.revoked ? "status-bad" : "status-ok"}`}>
+          {badge.revoked ? "Revoked" : "Active"}
+        </span>
+      </dd>
+      {badge.revoked && (
+        <>
+          <dt>Reason</dt><dd>{badge.revocationReason}</dd>
+          <dt>Revoked by</dt><dd><Address value={badge.revokedBy} full /></dd>
+          <dt>Revoked on</dt><dd>{formatDate(badge.revokedAt)}</dd>
+        </>
+      )}
       <dt>Type</dt><dd>{badge.isTier ? `${TIER_NAMES[badge.tier]} tier` : "Event certificate"}</dd>
       <dt>Holder</dt><dd><Address value={badge.recipient} full /></dd>
       <dt>Issued by</dt><dd><Address value={badge.issuer} full /></dd>
@@ -22,12 +36,13 @@ function Facts({ badge, eventsById, cert }) {
 
 const notFound = (err) => /BadgeNotFound/.test(err?.revert?.name || err?.message || "");
 
-export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
+export default function PublicVerifier({ events = [], clubs = [], initialBadgeId = "" }) {
   const { readContract, contractAddress } = useWeb3();
   const [query, setQuery] = useState(initialBadgeId);
   const [result, setResult] = useState(null);
   const [busy, setBusy] = useState(false);
   const eventsById = Object.fromEntries(events.map((e) => [e.eventId, e]));
+  const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
 
   async function run(task) {
     if (!readContract) return;
@@ -69,6 +84,19 @@ export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
       }
       let hash;
       try { hash = hashFromCertificate(cert); } catch { return { cert, badge, valid: false, reason: "Some fields are missing from the file." }; }
+      if (badge.revoked) {
+        const hashMatches = hash.toLowerCase() === badge.metadataHash.toLowerCase();
+        return {
+          cert,
+          badge,
+          valid: false,
+          revoked: true,
+          hashMatches,
+          reason: hashMatches
+            ? `Revoked on-chain: ${badge.revocationReason}`
+            : `Revoked on-chain (${badge.revocationReason}), and this file does not match the original hash.`,
+        };
+      }
       const valid = await readContract.verifyBadgeHash(BigInt(id), hash);
       return { cert, badge, valid, reason: valid ? "" : "The file was changed after it was issued." };
     });
@@ -94,18 +122,27 @@ export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
         <Panel>
           <div className={`verdict ${result.valid ? "verdict-ok" : "verdict-bad"}`}>
             {result.valid ? <ShieldCheck size={22} /> : <ShieldAlert size={22} />}
-            {result.valid ? "This certificate is genuine" : "This certificate is not genuine"}
+            {result.revoked
+              ? "This certificate has been revoked"
+              : result.valid
+                ? "This certificate is genuine"
+                : "This certificate is not genuine"}
           </div>
           {result.reason && <div className="muted">{result.reason}</div>}
-          <Facts badge={result.badge} eventsById={eventsById} cert={result.valid ? result.cert : null} />
+          <Facts badge={result.badge} eventsById={eventsById} clubsById={clubsById} cert={result.valid || (result.revoked && result.hashMatches) ? result.cert : null} />
         </Panel>
       )}
 
       {result?.badge && result.valid === undefined && (
         <Panel>
-          <div className="verdict verdict-ok"><ShieldCheck size={22} />Badge #{result.badge.badgeId} exists</div>
-          <Facts badge={result.badge} eventsById={eventsById} />
-          <div className="muted small">To confirm who it belongs to, upload the holder's certificate file.</div>
+          <div className={`verdict ${result.badge.revoked ? "verdict-bad" : "verdict-ok"}`}>
+            {result.badge.revoked ? <ShieldAlert size={22} /> : <ShieldCheck size={22} />}
+            {result.badge.revoked ? `Badge #${result.badge.badgeId} has been revoked` : `Badge #${result.badge.badgeId} exists`}
+          </div>
+          <Facts badge={result.badge} eventsById={eventsById} clubsById={clubsById} />
+          {!result.badge.revoked && (
+            <div className="muted small">To confirm who it belongs to, upload the holder's certificate file.</div>
+          )}
         </Panel>
       )}
 
@@ -118,8 +155,12 @@ export default function PublicVerifier({ events = [], initialBadgeId = "" }) {
                   <Medal badge={b} eventsById={eventsById} />
                   <div className="item-main">
                     <div className="item-title">{badgeTitle(b, eventsById)}</div>
-                    <div className="item-sub">#{b.badgeId} · {formatDate(b.issuedAt)}</div>
+                    <div className="item-sub">
+                      #{b.badgeId} · {clubLabel(b.clubId, clubsById)} · {formatDate(b.issuedAt)}
+                      {b.revoked ? ` · Revoked: ${b.revocationReason}` : ""}
+                    </div>
                   </div>
+                  {b.revoked && <span className="status status-bad">Revoked</span>}
                 </li>
               ))}
             </ul>

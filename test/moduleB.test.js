@@ -15,15 +15,19 @@ const BadgeKind = { EVENT: 0n, TIER: 1n };
 const Tier = { NONE: 0n, BRONZE: 1n, SILVER: 2n, GOLD: 3n };
 
 async function deployFixture() {
-  const [admin, issuer, outsider, alice, bob] = await ethers.getSigners();
+  const [admin, clubAdmin1, clubAdmin2, issuer, issuer2, outsider, alice, bob] = await ethers.getSigners();
   const RewardSystem = await ethers.getContractFactory("RewardSystem");
   const contract = await RewardSystem.deploy();
   await contract.waitForDeployment();
 
-  await contract.addIssuer(issuer.address);
-  await contract.connect(issuer).registerEvent("AI Club Workshop", 50); // eventId 1
-  await contract.connect(issuer).registerEvent("Hackathon 2026", 200); // eventId 2
-  return { contract, admin, issuer, outsider, alice, bob };
+  await contract.registerClub("AI Club", clubAdmin1.address); // clubId 1
+  await contract.registerClub("Cybersecurity Club", clubAdmin2.address); // clubId 2
+  await contract.connect(clubAdmin1).addIssuer(issuer.address);
+  await contract.connect(clubAdmin2).addIssuer(issuer2.address);
+
+  await contract.connect(issuer).registerEvent("AI Club Workshop", 50); // eventId 1 (club 1)
+  await contract.connect(issuer).registerEvent("Hackathon 2026", 200); // eventId 2 (club 1)
+  return { contract, admin, clubAdmin1, clubAdmin2, issuer, issuer2, outsider, alice, bob };
 }
 
 function newCert(eventId, studentId = "S2026001", fullName = "Alice Benali") {
@@ -81,6 +85,7 @@ describe("Module B — Hashed Badges & Verification (Member 2)", function () {
       expect(b.recipient).to.equal(alice.address);
       expect(b.issuer).to.equal(issuer.address);
       expect(b.eventId).to.equal(1n);
+      expect(b.clubId).to.equal(1n);
       expect(b.metadataHash).to.equal(metadataHash);
       expect(b.kind).to.equal(BadgeKind.EVENT);
       expect(b.tier).to.equal(Tier.NONE);
@@ -88,8 +93,8 @@ describe("Module B — Hashed Badges & Verification (Member 2)", function () {
       expect(await contract.hasEventBadge(1, alice.address)).to.equal(true);
     });
 
-    it("reverts for non-issuers, including the admin and removed issuers", async function () {
-      const { contract, admin, issuer, outsider, alice } = await loadFixture(deployFixture);
+    it("reverts for non-issuers (including super admin, club admins, removed issuers) and wrong-club issuers", async function () {
+      const { contract, admin, clubAdmin1, issuer, issuer2, outsider, alice } = await loadFixture(deployFixture);
       const { metadataHash } = newCert(1);
 
       await expect(contract.connect(outsider).issueBadge(alice.address, 1, metadataHash))
@@ -97,8 +102,15 @@ describe("Module B — Hashed Badges & Verification (Member 2)", function () {
         .withArgs(outsider.address);
       await expect(contract.connect(admin).issueBadge(alice.address, 1, metadataHash))
         .to.be.revertedWithCustomError(contract, "UnauthorizedIssuer");
+      await expect(contract.connect(clubAdmin1).issueBadge(alice.address, 1, metadataHash))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedIssuer");
 
-      await contract.removeIssuer(issuer.address);
+      // Cross-club impersonation blocked: Club 2 issuer cannot mint for Club 1's event
+      await expect(contract.connect(issuer2).issueBadge(alice.address, 1, metadataHash))
+        .to.be.revertedWithCustomError(contract, "WrongClub")
+        .withArgs(issuer2.address, 1n, 2n);
+
+      await contract.connect(clubAdmin1).removeIssuer(issuer.address);
       await expect(contract.connect(issuer).issueBadge(alice.address, 1, metadataHash))
         .to.be.revertedWithCustomError(contract, "UnauthorizedIssuer");
     });
@@ -260,6 +272,141 @@ describe("Module B — Hashed Badges & Verification (Member 2)", function () {
         ["SOULBADGE_TIER", alice.address, 3]
       );
       expect(await contract.verifyBadgeHash(badges[3].badgeId, goldHash)).to.equal(true);
+    });
+  });
+
+  describe("Auditable badge revocation with reason", function () {
+    async function issuedWithSecondIssuer() {
+      const ctx = await loadFixture(deployFixture);
+      const { certificate, metadataHash } = newCert(1);
+      await ctx.contract.connect(ctx.issuer).issueBadge(ctx.alice.address, 1, metadataHash);
+      return { ...ctx, certificate, metadataHash };
+    }
+
+    it("lets the original issuer revoke a badge, preserves original record, and invalidates verifyBadgeHash", async function () {
+      const { contract, issuer, alice, metadataHash } = await issuedWithSecondIssuer();
+      const before = await contract.getBadge(1);
+      expect(before.revoked).to.equal(false);
+      expect(await contract.isBadgeRevoked(1)).to.equal(false);
+
+      await expect(contract.connect(issuer).revokeBadge(1, "Issued to wrong wallet"))
+        .to.emit(contract, "BadgeRevoked")
+        .withArgs(1n, alice.address, issuer.address, "Issued to wrong wallet", (t) => t > 0n);
+
+      const after = await contract.getBadge(1);
+      expect(after.revoked).to.equal(true);
+      expect(after.revokedAt).to.be.greaterThan(0n);
+      expect(after.revokedBy).to.equal(issuer.address);
+      expect(after.revocationReason).to.equal("Issued to wrong wallet");
+
+      // Original record remains immutable
+      expect(after.badgeId).to.equal(before.badgeId);
+      expect(after.recipient).to.equal(before.recipient);
+      expect(after.issuer).to.equal(before.issuer);
+      expect(after.eventId).to.equal(before.eventId);
+      expect(after.clubId).to.equal(before.clubId);
+      expect(after.metadataHash).to.equal(before.metadataHash);
+      expect(after.issuedAt).to.equal(before.issuedAt);
+
+      expect(await contract.isBadgeRevoked(1)).to.equal(true);
+      expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
+    });
+
+    it("lets the badge's Club Admin revoke their own club's badge, and Super Admin revoke any badge", async function () {
+      const { contract, admin, clubAdmin1, issuer, alice, bob, metadataHash } = await issuedWithSecondIssuer();
+
+      // Club Admin 1 revokes Club 1 badge #1
+      await expect(contract.connect(clubAdmin1).revokeBadge(1, "Club lead correction"))
+        .to.emit(contract, "BadgeRevoked")
+        .withArgs(1n, alice.address, clubAdmin1.address, "Club lead correction", (t) => t > 0n);
+      expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
+
+      // Award 200 pts -> mints global Bronze tier badge (#2, clubId = 0)
+      await contract.connect(issuer).awardPoints(bob.address, 2);
+      const tierBadge = (await contract.getStudentBadges(bob.address))[0];
+      expect(tierBadge.clubId).to.equal(0n);
+
+      // Club Admin cannot revoke global tier badge, but Super Admin CAN
+      await expect(contract.connect(clubAdmin1).revokeBadge(tierBadge.badgeId, "not club"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker");
+
+      await expect(contract.connect(admin).revokeBadge(tierBadge.badgeId, "Super admin audit"))
+        .to.emit(contract, "BadgeRevoked")
+        .withArgs(tierBadge.badgeId, bob.address, admin.address, "Super admin audit", (t) => t > 0n);
+    });
+
+    it("blocks outsiders, other clubs' admins/issuers, and removed original issuers from revoking", async function () {
+      const { contract, clubAdmin1, clubAdmin2, issuer, issuer2, outsider, alice } = await issuedWithSecondIssuer();
+
+      await expect(contract.connect(outsider).revokeBadge(1, "nope"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(outsider.address, 1n);
+
+      await expect(contract.connect(alice).revokeBadge(1, "nope"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(alice.address, 1n);
+
+      // Cross-club isolation: Club 2 admin & issuer cannot revoke Club 1 badge
+      await expect(contract.connect(clubAdmin2).revokeBadge(1, "other club admin"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(clubAdmin2.address, 1n);
+
+      await expect(contract.connect(issuer2).revokeBadge(1, "other club issuer"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(issuer2.address, 1n);
+
+      // Removed issuer loses revocation permission
+      await contract.connect(clubAdmin1).removeIssuer(issuer.address);
+      await expect(contract.connect(issuer).revokeBadge(1, "revoked issuer"))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker")
+        .withArgs(issuer.address, 1n);
+    });
+
+    it("validates badge existence, duplicate revocation, and reason bounds", async function () {
+      const { contract, issuer } = await issuedWithSecondIssuer();
+
+      await expect(contract.connect(issuer).revokeBadge(0, "bad id"))
+        .to.be.revertedWithCustomError(contract, "BadgeNotFound")
+        .withArgs(0n);
+      await expect(contract.connect(issuer).revokeBadge(99, "bad id"))
+        .to.be.revertedWithCustomError(contract, "BadgeNotFound")
+        .withArgs(99n);
+      await expect(contract.isBadgeRevoked(99))
+        .to.be.revertedWithCustomError(contract, "BadgeNotFound")
+        .withArgs(99n);
+
+      await expect(contract.connect(issuer).revokeBadge(1, ""))
+        .to.be.revertedWithCustomError(contract, "EmptyRevocationReason");
+
+      const tooLong = "a".repeat(201);
+      await expect(contract.connect(issuer).revokeBadge(1, tooLong))
+        .to.be.revertedWithCustomError(contract, "ReasonTooLong")
+        .withArgs(201n, 200n);
+
+      await contract.connect(issuer).revokeBadge(1, "Mistaken issuance");
+      await expect(contract.connect(issuer).revokeBadge(1, "Second time"))
+        .to.be.revertedWithCustomError(contract, "BadgeAlreadyRevoked")
+        .withArgs(1n);
+    });
+
+    it("allows re-issuing a corrected event certificate after revocation without reusing the revoked hash", async function () {
+      const { contract, issuer, alice, metadataHash } = await issuedWithSecondIssuer();
+
+      await contract.connect(issuer).revokeBadge(1, "Typo in student name");
+      expect(await contract.hasEventBadge(1, alice.address)).to.equal(false);
+
+      // Reusing the revoked hash is still forbidden
+      await expect(contract.connect(issuer).issueBadge(alice.address, 1, metadataHash))
+        .to.be.revertedWithCustomError(contract, "DuplicateBadge");
+
+      // Issuing a new corrected certificate succeeds
+      const corrected = newCert(1, "S2026001", "Alice Benali (Fixed)").metadataHash;
+      await expect(contract.connect(issuer).issueBadge(alice.address, 1, corrected))
+        .to.emit(contract, "BadgeIssued");
+
+      expect(await contract.hasEventBadge(1, alice.address)).to.equal(true);
+      expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
+      expect(await contract.verifyBadgeHash(2, corrected)).to.equal(true);
     });
   });
 });

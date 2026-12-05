@@ -3,7 +3,7 @@ import { ethers } from "ethers";
 import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Note, Panel, Spinner, useTx } from "../../components/ui.jsx";
 
-export default function IssuerConsole({ events, onRefresh }) {
+export default function IssuerConsole({ events, clubs = [], onRefresh }) {
   const { roles, account } = useWeb3();
   const eventTx = useTx();
   const awardTx = useTx();
@@ -11,6 +11,10 @@ export default function IssuerConsole({ events, onRefresh }) {
   const [reward, setReward] = useState("50");
   const [wallet, setWallet] = useState("");
   const [eventId, setEventId] = useState("");
+
+  const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
+  const myClub = roles.issuerClubId ? clubsById[roles.issuerClubId] : null;
+  const visibleEvents = roles.isIssuer ? events.filter((e) => e.clubId === roles.issuerClubId) : events;
 
   const createEvent = (e) => {
     e.preventDefault();
@@ -40,22 +44,28 @@ export default function IssuerConsole({ events, onRefresh }) {
 
   return (
     <>
-      {!roles.isIssuer && (
+      {roles.isIssuer ? (
         <Note>
-          {account ? "This wallet is not an issuer, so the contract will reject these actions." : "Connect an issuer wallet to use this page."}
+          Issuing for <strong>{myClub?.name || `Club #${roles.issuerClubId}`}</strong> (#{roles.issuerClubId}).
+          Events, points, and badges created here are scoped strictly to your club.
+        </Note>
+      ) : (
+        <Note>
+          {account ? "This wallet is not a Club Issuer, so the contract will reject these actions." : "Connect a Club Issuer wallet to use this page."}
         </Note>
       )}
 
-      <Panel title="Events" flush>
-        {events.length === 0 ? (
+      <Panel title={myClub ? `${myClub.name} events` : "Events"} flush>
+        {visibleEvents.length === 0 ? (
           <div className="panel-empty">No events yet.</div>
         ) : (
           <table className="table">
-            <thead><tr><th>Event</th><th>Points</th><th>Status</th><th /></tr></thead>
+            <thead><tr><th>Event</th>{!roles.isIssuer && <th>Club</th>}<th>Points</th><th>Status</th><th /></tr></thead>
             <tbody>
-              {events.map((evt) => (
+              {visibleEvents.map((evt) => (
                 <tr key={evt.eventId}>
                   <td>{evt.name}</td>
+                  {!roles.isIssuer && <td className="muted">{clubsById[evt.clubId]?.name || `Club #${evt.clubId}`}</td>}
                   <td className="num">{evt.pointReward}</td>
                   <td><span className={`status ${evt.active ? "status-ok" : ""}`}>{evt.active ? "Open" : "Closed"}</span></td>
                   <td style={{ textAlign: "right" }}>
@@ -92,7 +102,7 @@ export default function IssuerConsole({ events, onRefresh }) {
             <label className="field" style={{ flex: 2, minWidth: 180 }}>Event
               <select className="input" value={eventId} onChange={(e) => setEventId(e.target.value)} required>
                 <option value="">Choose…</option>
-                {events.filter((e) => e.active).map((e) => (
+                {visibleEvents.filter((e) => e.active).map((e) => (
                   <option key={e.eventId} value={e.eventId}>{e.name} ({e.pointReward})</option>
                 ))}
               </select>

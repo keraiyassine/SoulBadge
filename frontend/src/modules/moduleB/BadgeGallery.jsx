@@ -4,7 +4,7 @@ import { Download, ExternalLink, QrCode } from "lucide-react";
 import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Modal, Panel } from "../../components/ui.jsx";
 import { downloadCertificate, downloadFile, verificationLink } from "./certificate.js";
-import { badgeTitle, formatDate, loadCertificates, toBadge } from "./badgeUtils.js";
+import { badgeTitle, clubLabel, formatDate, loadCertificates, toBadge } from "./badgeUtils.js";
 
 export function Medal({ badge, eventsById }) {
   const label = badge.isTier ? "" : (eventsById?.[badge.eventId]?.name || "E").slice(0, 1).toUpperCase();
@@ -29,11 +29,12 @@ function QrDialog({ badge, onClose }) {
   );
 }
 
-export default function BadgeGallery({ events = [], refreshKey }) {
+export default function BadgeGallery({ events = [], clubs = [], refreshKey }) {
   const { account, readContract } = useWeb3();
   const [badges, setBadges] = useState(null);
   const [qrFor, setQrFor] = useState(null);
   const eventsById = Object.fromEntries(events.map((e) => [e.eventId, e]));
+  const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
   const certs = loadCertificates();
 
   useEffect(() => {
@@ -57,8 +58,14 @@ export default function BadgeGallery({ events = [], refreshKey }) {
             <li key={b.badgeId} className="item">
               <Medal badge={b} eventsById={eventsById} />
               <div className="item-main">
-                <div className="item-title">{badgeTitle(b, eventsById)}</div>
-                <div className="item-sub">{b.isTier ? "Tier" : "Certificate"} · {formatDate(b.issuedAt)}</div>
+                <div className="item-title" style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span>{badgeTitle(b, eventsById)}</span>
+                  {b.revoked && <span className="status status-bad">Revoked</span>}
+                </div>
+                <div className="item-sub">
+                  {b.isTier ? "Tier" : clubLabel(b.clubId, clubsById)} · {formatDate(b.issuedAt)}
+                  {b.revoked ? ` · Revoked: ${b.revocationReason}` : ""}
+                </div>
               </div>
               <div className="item-side">
                 {certs[b.badgeId] && (

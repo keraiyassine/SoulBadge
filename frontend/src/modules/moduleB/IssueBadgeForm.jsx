@@ -7,12 +7,14 @@ import { badgeIdsFromReceipt, saveCertificates } from "./badgeUtils.js";
 
 const EMPTY = { wallet: "", studentId: "", fullName: "", eventId: "" };
 
-export default function IssueBadgeForm({ events, onRefresh }) {
-  const { contractAddress, expectedChainId } = useWeb3();
+export default function IssueBadgeForm({ events, clubs = [], onRefresh }) {
+  const { contractAddress, expectedChainId, roles } = useWeb3();
   const { run, pending, note, setNote } = useTx();
   const [form, setForm] = useState(EMPTY);
   const [last, setLast] = useState(null);
   const set = (k) => (e) => setForm({ ...form, [k]: e.target.value });
+  const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
+  const eligibleEvents = events.filter((e) => e.active && (!roles.isIssuer || e.clubId === roles.issuerClubId));
 
   function submit(e) {
     e.preventDefault();
@@ -58,7 +60,11 @@ export default function IssueBadgeForm({ events, onRefresh }) {
           <label className="field">Event
             <select className="input" value={form.eventId} onChange={set("eventId")} required disabled={pending}>
               <option value="">Choose…</option>
-              {events.filter((e) => e.active).map((e) => <option key={e.eventId} value={e.eventId}>{e.name}</option>)}
+              {eligibleEvents.map((e) => (
+                <option key={e.eventId} value={e.eventId}>
+                  {e.name}{!roles.isIssuer && clubsById[e.clubId] ? ` · ${clubsById[e.clubId].name}` : ""}
+                </option>
+              ))}
             </select>
           </label>
         </div>

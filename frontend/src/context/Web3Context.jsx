@@ -6,7 +6,7 @@ const Web3Context = createContext(null);
 
 const EXPECTED_CHAIN_ID = contractConfig.chainId || 31337;
 const RPC_URL = contractConfig.rpcUrl || "http://127.0.0.1:8545";
-const NO_ROLES = { isAdmin: false, isIssuer: false };
+const NO_ROLES = { isAdmin: false, isClubAdmin: false, isIssuer: false, clubAdminClubId: 0, issuerClubId: 0 };
 
 export function Web3Provider({ children }) {
   const [account, setAccount] = useState(null);
@@ -54,8 +54,20 @@ export function Web3Provider({ children }) {
     async (addr) => {
       if (!readContract || !addr) return setRoles(NO_ROLES);
       try {
-        const [isAdmin, isIssuer] = await Promise.all([readContract.isAdmin(addr), readContract.isIssuer(addr)]);
-        setRoles({ isAdmin, isIssuer });
+        const [isAdmin, isClubAdmin, isIssuer, clubAdminClubId, issuerClubId] = await Promise.all([
+          readContract.isAdmin(addr),
+          readContract.isClubAdmin(addr),
+          readContract.isIssuer(addr),
+          readContract.getClubAdminClub(addr),
+          readContract.getIssuerClub(addr),
+        ]);
+        setRoles({
+          isAdmin,
+          isClubAdmin,
+          isIssuer,
+          clubAdminClubId: Number(clubAdminClubId),
+          issuerClubId: Number(issuerClubId),
+        });
       } catch {
         setRoles(NO_ROLES);
       }

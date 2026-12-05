@@ -18,7 +18,7 @@ contract RewardSystem is PointsEngine {
         uint256 eventId
     ) external override onlyIssuer {
         _checkBatch(students);
-        Event storage evt = _requireActiveEvent(eventId);
+        Event storage evt = _requireActiveEventForIssuer(eventId);
 
         for (uint256 i = 0; i < students.length; ) {
             _awardPointsForEvent(students[i], evt);
@@ -39,11 +39,11 @@ contract RewardSystem is PointsEngine {
             revert ArrayLengthMismatch(students.length, hashes.length);
         }
         _checkBatch(students);
-        _requireActiveEvent(eventId);
+        Event storage evt = _requireActiveEventForIssuer(eventId);
 
         badgeIds = new uint256[](students.length);
         for (uint256 i = 0; i < students.length; ) {
-            badgeIds[i] = _mintBadge(students[i], eventId, hashes[i], BadgeKind.EVENT, Tier.NONE);
+            badgeIds[i] = _mintBadge(students[i], eventId, evt.clubId, hashes[i], BadgeKind.EVENT, Tier.NONE);
             unchecked {
                 ++i;
             }

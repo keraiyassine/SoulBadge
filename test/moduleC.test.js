@@ -12,16 +12,19 @@ before(async function () {
 
 async function deployFixture() {
   const signers = await ethers.getSigners();
-  const [admin, issuer, outsider] = signers;
-  const students = signers.slice(3, 8); // 5 real accounts
+  const [admin, clubAdmin1, clubAdmin2, issuer, issuer2, outsider] = signers;
+  const students = signers.slice(6, 11); // 5 real accounts
   const RewardSystem = await ethers.getContractFactory("RewardSystem");
   const contract = await RewardSystem.deploy();
   await contract.waitForDeployment();
 
-  await contract.addIssuer(issuer.address);
-  await contract.connect(issuer).registerEvent("Solidity Workshop", 50); // eventId 1
-  await contract.connect(issuer).registerEvent("Hackathon", 120); // eventId 2
-  return { contract, admin, issuer, outsider, students };
+  await contract.registerClub("AI Club", clubAdmin1.address); // clubId 1
+  await contract.registerClub("Cyber Club", clubAdmin2.address); // clubId 2
+  await contract.connect(clubAdmin1).addIssuer(issuer.address);
+  await contract.connect(clubAdmin2).addIssuer(issuer2.address);
+  await contract.connect(issuer).registerEvent("Solidity Workshop", 50); // eventId 1 (club 1)
+  await contract.connect(issuer).registerEvent("Hackathon", 120); // eventId 2 (club 1)
+  return { contract, admin, clubAdmin1, clubAdmin2, issuer, issuer2, outsider, students };
 }
 
 /** n distinct random wallet addresses (no keys needed: they only receive). */
@@ -66,14 +69,19 @@ describe("Module C — Batch CSV Issuance (Member 3)", function () {
       for (const a of addrs) expect(await contract.getStudentHighestTier(a)).to.equal(1n); // Bronze
     });
 
-    it("rejects non-issuers", async function () {
-      const { contract, admin, outsider, students } = await loadFixture(deployFixture);
+    it("rejects non-issuers and wrong-club issuers", async function () {
+      const { contract, admin, clubAdmin1, issuer2, outsider, students } = await loadFixture(deployFixture);
       const addrs = students.map((s) => s.address);
       await expect(contract.connect(outsider).batchAwardPoints(addrs, 1))
         .to.be.revertedWithCustomError(contract, "UnauthorizedIssuer")
         .withArgs(outsider.address);
       await expect(contract.connect(admin).batchAwardPoints(addrs, 1))
         .to.be.revertedWithCustomError(contract, "UnauthorizedIssuer");
+      await expect(contract.connect(clubAdmin1).batchAwardPoints(addrs, 1))
+        .to.be.revertedWithCustomError(contract, "UnauthorizedIssuer");
+      await expect(contract.connect(issuer2).batchAwardPoints(addrs, 1))
+        .to.be.revertedWithCustomError(contract, "WrongClub")
+        .withArgs(issuer2.address, 1n, 2n);
     });
 
     it("rejects empty and oversized batches, and accepts exactly 50", async function () {
@@ -150,8 +158,8 @@ describe("Module C — Batch CSV Issuance (Member 3)", function () {
         .withArgs(5n, 3n);
     });
 
-    it("rejects empty, oversized, duplicate and unauthorized batches", async function () {
-      const { contract, issuer, outsider, students } = await loadFixture(deployFixture);
+    it("rejects empty, oversized, duplicate, wrong-club and unauthorized batches", async function () {
+      const { contract, issuer, issuer2, outsider, students } = await loadFixture(deployFixture);
       await expect(contract.connect(issuer).batchIssueBadges([], 1, []))
         .to.be.revertedWithCustomError(contract, "EmptyBatch");
 
@@ -166,6 +174,10 @@ describe("Module C — Batch CSV Issuance (Member 3)", function () {
 
       await expect(contract.connect(outsider).batchIssueBadges([a], 1, hashesFor([a], 1)))
         .to.be.revertedWithCustomError(contract, "UnauthorizedIssuer");
+
+      await expect(contract.connect(issuer2).batchIssueBadges([a], 1, hashesFor([a], 1)))
+        .to.be.revertedWithCustomError(contract, "WrongClub")
+        .withArgs(issuer2.address, 1n, 2n);
     });
 
     it("rejects a zero hash, a reused hash, and students who already hold the event badge", async function () {
