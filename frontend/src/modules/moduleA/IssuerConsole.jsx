@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { ethers } from "ethers";
 import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Note, Panel, Spinner, useTx } from "../../components/ui.jsx";
@@ -15,6 +15,10 @@ export default function IssuerConsole({ events, clubs = [], onRefresh }) {
   const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
   const myClub = roles.issuerClubId ? clubsById[roles.issuerClubId] : null;
   const visibleEvents = roles.isIssuer ? events.filter((e) => e.clubId === roles.issuerClubId) : events;
+
+  useEffect(() => {
+    setEventId("");
+  }, [roles.issuerClubId]);
 
   const createEvent = (e) => {
     e.preventDefault();

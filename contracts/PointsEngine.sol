@@ -98,6 +98,9 @@ abstract contract PointsEngine is ERC20, BadgeRegistry {
             revert WrongClub(msg.sender, clubId, _clubAdminOf[msg.sender]);
         }
         if (clubId == 0) revert NotAnIssuer(account);
+        if (!superAdmin) {
+            _requireActiveClub(clubId);
+        }
 
         _issuerClub[account] = 0;
         _revokeRole(ISSUER_ROLE, account);
@@ -171,6 +174,9 @@ abstract contract PointsEngine is ERC20, BadgeRegistry {
                 revert WrongClub(msg.sender, evt.clubId, _issuerClub[msg.sender]);
             }
             revert UnauthorizedIssuer(msg.sender);
+        }
+        if (!superAdmin) {
+            _requireActiveClub(evt.clubId);
         }
 
         evt.active = active;
@@ -253,6 +259,9 @@ abstract contract PointsEngine is ERC20, BadgeRegistry {
     }
 
     function _awardPointsForEvent(address student, Event storage evt) internal {
+        if (student == msg.sender) {
+            revert SelfAwardNotAllowed(msg.sender);
+        }
         uint256 eventId = evt.eventId;
         if (_hasClaimed[eventId][student]) {
             revert AlreadyClaimed(student, eventId);

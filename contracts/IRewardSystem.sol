@@ -73,6 +73,8 @@ interface IRewardSystem {
     error UnauthorizedAdmin(address caller);
     error UnauthorizedClubAdmin(address caller);
     error UnauthorizedIssuer(address caller);
+    error DirectRoleManagementDisabled();
+    error SelfAwardNotAllowed(address issuer);
     error SoulboundNonTransferable();
     error ZeroAddress();
     error EmptyClubName();
@@ -89,6 +91,7 @@ interface IRewardSystem {
     error InvalidMetadataHash();
     error DuplicateBadge(address student, uint256 eventId, bytes32 metadataHash);
     error BadgeNotFound(uint256 badgeId);
+    error TierBadgeNotRevocable(uint256 badgeId);
     error UnauthorizedRevoker(address caller, uint256 badgeId);
     error BadgeAlreadyRevoked(uint256 badgeId);
     error EmptyRevocationReason();

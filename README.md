@@ -13,17 +13,21 @@
 
 ## Why Blockchain?
 
-In a centralized campus rewards database, an operator can silently alter balances, issue unverified awards, or delete past recognitions. SoulBadge encodes issuance rules directly in a Solidity smart contract so students, clubs, and external verifiers (recruiters, professors, partner institutions) can independently confirm that points and credentials originated from authorized issuers and have never been tampered with—without storing any personal data (PII) on-chain.
+In a centralized campus rewards database, an operator can silently alter balances, issue unverified awards, or delete past recognitions. SoulBadge encodes issuance rules directly in a Solidity smart contract so students, clubs, and external verifiers (recruiters, professors, partner institutions) can independently confirm that points and credentials originated from authorized club issuers and have never been tampered with—without storing any personal data (PII) on-chain.
 
 ---
 
 ## Key Features
 
-- **On-Chain Role-Based Access Control (RBAC):** Powered by OpenZeppelin `AccessControl` with distinct `ADMIN_ROLE` (manages authorized club issuers and tier thresholds) and `ISSUER_ROLE` (registers events, awards points, issues credentials). Unauthorized calls revert on-chain.
+- **3-Tier Multi-Club Role-Based Access Control (RBAC):** Powered by OpenZeppelin `AccessControl` with strict on-chain isolation:
+  - **Super Admin (`ADMIN_ROLE`):** Registers campus clubs, assigns/removes Club Admins, pauses/activates clubs, removes any issuer, revokes any badge, and configures global milestone thresholds.
+  - **Club Admin (`CLUB_ADMIN_ROLE`):** Scoped to a single club (`1 wallet = 1 role/club`); adds/removes issuers, toggles events, and revokes badges strictly for their own club.
+  - **Club Issuer (`ISSUER_ROLE`):** Creates club-scoped events, awards points, and issues/revokes credentials strictly within their own club.
 - **Soulbound Reward Points (`SBP`):** ERC-20 compatible (`decimals = 0`) with zero monetary value. `transfer`, `approve`, `transferFrom`, and wallet-to-wallet `_update` hooks permanently revert with `SoulboundNonTransferable()`.
-- **Anti-Duplicate Event Registry & Auto-Tier Milestones:** Each campus event locks a fixed point cap (`pointReward`) and enforces `hasClaimed[eventId][student]` to block double claims. Crossing configurable milestones (**100 Bronze**, **300 Silver**, **600 Gold**) automatically mints tier badges in the same transaction.
-- **Privacy-Preserving Hashed Certificates & Wallet-Free Public Verifier:** Student PII (`fullName`, `studentId`) stays off-chain inside a salted JSON certificate (`soulbadge-cert-v1` + 32-byte random salt). Only the `keccak256` hash is anchored on-chain. Anyone can verify a badge via QR link, badge ID, wallet address, or JSON upload—**with no wallet or login required**.
-- **Gas-Safe Batch CSV Issuance:** Club organizers can upload attendee CSV lists, preview validation and on-chain claim status, execute atomic batches (capped at **50 students/tx**), and export a `.zip` bundle of generated JSON certificates.
+- **Anti-Duplicate Event Registry & Auto-Tier Milestones:** Each campus event locks a fixed point cap (`pointReward`) and enforces `hasClaimed[eventId][student]` to block double claims. Crossing configurable milestones (**100 Bronze**, **300 Silver**, **600 Gold**) automatically mints global tier badges in the same transaction.
+- **Privacy-Preserving Hashed Certificates & Wallet-Free Public Verifier:** Student PII (`fullName`, `studentId`) stays off-chain inside a salted JSON certificate (`soulbadge-cert-v1` + 32-byte random salt). Only the `keccak256` hash is anchored on-chain. Anyone can verify a badge via QR link (`?verify=<id>`), badge ID, wallet address, or JSON upload—**with no wallet or login required**.
+- **Auditable Certificate Revocation with Reason:** Super Admin, the certificate's Club Admin, or the original active Issuer can revoke a mistakenly issued event certificate with an immutable on-chain reason (up to 200 chars) and `BadgeRevoked` event. The original record remains permanently auditable, `verifyBadgeHash` immediately returns `false`, and the Public Verifier flags it as revoked—while allowing a corrected certificate (with a new hash) to be re-issued. Global milestone tier badges are derived from immutable soulbound points and cannot be revoked (`TierBadgeNotRevocable`).
+- **Gas-Safe Batch CSV Issuance:** Club organizers can upload attendee CSV lists, preview validation and live on-chain claim status, execute atomic batches (capped at **50 students/tx**), and export a `.zip` bundle of generated JSON certificates.
 - **Live On-Chain Activity Log:** Real-time chronological audit trail streamed from blockchain event logs with category and wallet filters.
 
 ---
@@ -33,17 +37,17 @@ In a centralized campus rewards database, an operator can silently alter balance
 ```mermaid
 flowchart LR
     subgraph Frontend ["React + Vite + ethers.js v6"]
-        UI["Student Dashboard · Issuer Console · Admin · Activity Log"]
+        UI["Student Dashboard · Issuer · Club Admin · Super Admin · Activity"]
         Verifier["Wallet-Free Public QR & JSON Verifier"]
         CertUtil["Off-Chain Salted keccak256 Certificate Generator"]
     end
 
     subgraph Chain ["Local Hardhat Node (Chain ID 31337)"]
         direction TB
-        Core["BaseRewardCore (OpenZeppelin AccessControl)"]
-        Badges["BadgeRegistry (Hashed Badges & verifyBadgeHash)"]
-        Points["PointsEngine (Soulbound ERC-20, Events & Auto-Tiers)"]
-        Batch["RewardSystem (Batch CSV Issuance, cap = 50)"]
+        Core["BaseRewardCore (3-Tier Multi-Club RBAC & Club Registry)"]
+        Badges["BadgeRegistry (Hashed Badges, verifyBadgeHash & Revocation)"]
+        Points["PointsEngine (Soulbound ERC-20, Club Events & Auto-Tiers)"]
+        Batch["RewardSystem (Atomic Batch CSV Issuance, cap = 50)"]
         Core --> Badges --> Points --> Batch
     end
 
@@ -63,16 +67,16 @@ The four Solidity layers compile via inheritance into a **single deployed `Rewar
 SoulBadge/
 ├── contracts/
 │   ├── IRewardSystem.sol        # Frozen interface (structs, enums, events, custom errors)
-│   ├── BaseRewardCore.sol       # Shared RBAC roles & modifiers (OpenZeppelin AccessControl)
-│   ├── BadgeRegistry.sol        # Privacy-preserving hashed badge registry & verification
-│   ├── PointsEngine.sol         # Soulbound ERC-20, anti-duplicate events & auto-tier badges
+│   ├── BaseRewardCore.sol       # 3-tier Multi-Club RBAC, club registry & hardened AccessControl
+│   ├── BadgeRegistry.sol        # Privacy-preserving hashed badge registry, verifier & revocation
+│   ├── PointsEngine.sol         # Soulbound ERC-20, club-scoped events & auto-tier badges
 │   └── RewardSystem.sol         # Deployable contract with atomic batch issuance (max 50)
 ├── scripts/
 │   ├── deploy.js                # Compiles, deploys, and exports ABI + address to frontend
-│   └── seed.js                  # Seeds demo issuers, events, points, and valid/tampered certs
+│   └── seed.js                  # Seeds demo clubs, admins, issuers, events, points & certs
 ├── test/
-│   ├── moduleA.test.js          # RBAC, soulbound points, events & auto-tier tests (11 tests)
-│   ├── moduleB.test.js          # Hashing, badge registry & verifier tests (21 tests)
+│   ├── moduleA.test.js          # Multi-club RBAC, soulbound points, events, auto-tiers & security (15 tests)
+│   ├── moduleB.test.js          # Hashing, badge registry, verifier & revocation tests (29 tests)
 │   └── moduleC.test.js          # Batch issuance edge cases & gas benchmarks (13 tests)
 ├── demo/
 │   └── csv/                     # Sample attendee CSVs (valid + broken-row demo files)
@@ -80,7 +84,7 @@ SoulBadge/
 │   └── src/
 │       ├── context/Web3Context.jsx
 │       ├── utils/contractErrors.js
-│       └── modules/             # Modular React views (Points/Admin, Badges/Verifier, Batch/Log)
+│       └── modules/             # Modular React views (Points/Club/Admin, Badges/Revoke/Verifier, Batch/Log)
 ├── hardhat.config.js
 └── package.json
 ```
@@ -109,7 +113,7 @@ Starts a local Hardhat Ethereum node on `http://127.0.0.1:8545` (Chain ID `31337
 ```bash
 npm run demo:local
 ```
-This deploys `RewardSystem`, exports the live contract address and ABI to `frontend/src/config/contract.json`, seeds 2 club issuers, 3 campus events, sample points (including a Bronze-tier student), and generates both valid and intentionally tampered certificates under `demo/certificates/`.
+Deploys `RewardSystem`, exports the live contract address and ABI to `frontend/src/config/contract.json`, registers 2 campus clubs (`AI Club` and `Cybersecurity Club`), assigns their Club Admins and Issuers, creates 3 club-scoped events, awards sample points (unlocking Bronze tier for Amina), and writes valid + tampered test certificates under `demo/certificates/`.
 
 *(To deploy a blank contract without seed data, run `npm run deploy:local` instead.)*
 
@@ -120,16 +124,17 @@ npm run frontend:dev
 Open `http://localhost:5173`.
 
 ### 5. MetaMask Local Network Configuration
-If MetaMask prompts you, click **Switch** in the wrong-network banner, or add manually:
+If MetaMask is on another network, click **Switch** in the wrong-network banner, or add manually:
 - **Network Name:** `Hardhat Localhost`
 - **RPC URL:** `http://127.0.0.1:8545`
 - **Chain ID:** `31337`
 - **Currency Symbol:** `ETH`
 
 Import the local test private keys printed in Terminal 1 to explore each role:
-- **Account `#0`:** Admin (ENSIA Administration)
-- **Account `#1` / `#2`:** Authorized Club Issuers (AI Club / Cybersecurity Club)
-- **Account `#3`–`#5`:** Students (`#3` starts at Bronze tier after `npm run demo:local`)
+- **Account `#0`:** Super Admin (ENSIA Administration)
+- **Account `#1` / `#2`:** Club Admins (`AI Club` / `Cybersecurity Club`)
+- **Account `#13` / `#14`:** Club Issuers (`AI Club` / `Cybersecurity Club`)
+- **Account `#3`–`#5`:** Students (`#3` Amina starts at Bronze tier after `npm run demo:local`)
 
 > **Tip:** If you restart `npm run node` and MetaMask reports a nonce mismatch, clear MetaMask's local activity cache (**Settings → search "activity" → Clear activity tab data**).
 
@@ -137,7 +142,7 @@ Import the local test private keys printed in Terminal 1 to explore each role:
 
 ## Automated Tests & Gas Benchmarks
 
-Run the full Hardhat test suite (**45 passing tests**):
+Run the full Hardhat test suite (**57 passing tests**):
 ```bash
 npm test
 ```
@@ -146,22 +151,24 @@ npm test
 
 | Batch Size (Students) | `batchAwardPoints` Gas | Gas / Student | `batchIssueBadges` Gas | Gas / Student |
 | :---: | :---: | :---: | :---: | :---: |
-| 1 | 114,676 | 114,676 | 284,525 | 284,525 |
-| 10 | 577,866 | 57,787 | 2,358,159 | 235,816 |
-| 25 | 1,435,624 | 57,425 | 5,900,060 | 236,002 |
-| 50 (cap) | 3,024,211 | **60,484** | 11,962,435 | **239,249** |
+| 1 | 123,688 | 123,688 | 323,341 | 323,341 |
+| 10 | 587,262 | 58,726 | 2,665,737 | 266,574 |
+| 25 | 1,445,596 | 57,824 | 6,655,625 | 266,225 |
+| 50 (cap) | 3,035,231 | **60,705** | 13,464,878 | **269,298** |
 
-Batching up to 50 students cuts per-student point issuance gas by **~47%** while staying comfortably inside the 30M Ethereum block gas limit.
+Batching up to 50 students cuts per-student point issuance gas by **~51%** while staying comfortably inside the 30M Ethereum block gas limit.
 
 ---
 
 ## Security & Privacy Highlights
 
-- **On-Chain Enforcement Only:** Every admin and issuer action checks `hasRole` inside Solidity and reverts with custom errors (`UnauthorizedAdmin`, `UnauthorizedIssuer`).
+- **Hardened 3-Tier Multi-Club RBAC:** All role mutations go strictly through club-aware functions; direct `AccessControl` `grantRole` / `revokeRole` / `renounceRole` calls revert (`DirectRoleManagementDisabled`) to prevent cross-club sabotage or storage desync.
+- **Club Pause & Self-Award Protections:** Pausing a club immediately blocks its Club Admin and Issuers from creating/toggling events, awarding points, or issuing/revoking badges (Super Admin retains oversight). Issuers are also blocked from awarding points or badges to their own wallet (`SelfAwardNotAllowed`).
 - **Defense-in-Depth Soulbound Guard:** Blocks `transfer`, `approve`, `transferFrom`, and wallet-to-wallet `_update` transfers.
-- **Zero-PII Ledger:** No names, emails, or student IDs are ever written on-chain. Off-chain certificates use a canonical JSON schema + 32-byte random salt to prevent preimage/dictionary guessing against on-chain `keccak256` hashes.
-- **Atomic Batches:** `batchAwardPoints` and `batchIssueBadges` reject empty arrays, batches > 50, mismatched array lengths, zero addresses, zero hashes, and duplicate entries—reverting all-or-nothing so partial CSV states never occur.
-- **Known Trade-Offs:** Because credentials are bound to user wallets, losing a private key means losing wallet control (no centralized password reset); issuer honesty remains a real-world trust assumption mitigated by public audit logs and admin revocation (`removeIssuer`).
+- **Zero-PII Ledger:** No names, emails, or student IDs are ever written on-chain. Off-chain certificates use a canonical JSON schema + 32-byte random salt to prevent preimage guessing against on-chain `keccak256` hashes.
+- **Auditable Certificate Revocation & Immutable Milestones:** Revoked event certificates preserve their original record permanently while invalidating `verifyBadgeHash`; global tier badges remain immutable (`TierBadgeNotRevocable`) to stay consistent with non-burnable soulbound points.
+- **Atomic Batches:** `batchAwardPoints` and `batchIssueBadges` reject empty arrays, batches > 50, mismatched lengths, zero addresses, zero hashes, and duplicate entries—reverting all-or-nothing.
+- **Known Trade-Offs:** Credentials are bound to user wallets, so losing a private key means losing wallet control (no centralized password reset); issuer honesty remains a real-world trust assumption mitigated by public audit logs, club scoping, revocation, and admin oversight.
 
 ---
 
@@ -170,10 +177,10 @@ Batching up to 50 students cuts per-student point issuance gas by **~47%** while
 | Command | Description |
 | :--- | :--- |
 | `npm run compile` | Compile Solidity contracts with Hardhat |
-| `npm test` | Run all 45 unit, security, and gas benchmark tests |
+| `npm test` | Run all 57 unit, security, and gas benchmark tests |
 | `npm run node` | Start local Hardhat JSON-RPC node on port `8545` |
 | `npm run deploy:local` | Deploy `RewardSystem` and export ABI/address to frontend |
-| `npm run seed:local` | Seed demo issuers, events, points, and sample certificates |
+| `npm run seed:local` | Seed demo clubs, admins, issuers, events, points, and sample certificates |
 | `npm run demo:local` | Deploy and seed in a single command |
 | `npm run frontend:dev` | Run Vite dev server on `http://localhost:5173` |
 | `npm run frontend:build` | Build optimized production bundle in `frontend/dist/` |

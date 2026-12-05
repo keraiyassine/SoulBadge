@@ -43,6 +43,7 @@ abstract contract BadgeRegistry is BaseRewardCore {
         Tier tier
     ) internal virtual returns (uint256 badgeId) {
         if (student == address(0)) revert ZeroAddress();
+        if (kind == BadgeKind.EVENT && student == msg.sender) revert SelfAwardNotAllowed(msg.sender);
         if (metadataHash == bytes32(0)) revert InvalidMetadataHash();
         if (_hashUsed[metadataHash]) revert DuplicateBadge(student, eventId, metadataHash);
 
@@ -101,15 +102,18 @@ abstract contract BadgeRegistry is BaseRewardCore {
     }
 
     /**
-     * @notice Auditable revocation for mistakenly issued badges.
-     * @dev Allowed for:
-     *      - Super Admin (`ADMIN_ROLE`): any badge across all clubs (including tier badges)
-     *      - Club Admin (`CLUB_ADMIN_ROLE`): any badge belonging to their own club
-     *      - Original active Club Issuer (`ISSUER_ROLE`): badges they issued for their own club
+     * @notice Auditable revocation for mistakenly issued EVENT certificate badges.
+     * @dev Global auto-minted TIER badges are derived from immutable soulbound points
+     *      and cannot be revoked (`TierBadgeNotRevocable`).
+     *      Allowed for EVENT badges:
+     *      - Super Admin (`ADMIN_ROLE`): any club's event certificate
+     *      - Club Admin (`CLUB_ADMIN_ROLE`): any event certificate of their own active club
+     *      - Original active Club Issuer (`ISSUER_ROLE`): certificates they issued for their own active club
      */
     function revokeBadge(uint256 badgeId, string calldata reason) external virtual override {
         if (badgeId == 0 || badgeId > _badgeCount) revert BadgeNotFound(badgeId);
         Badge storage badge = _badges[badgeId];
+        if (badge.kind == BadgeKind.TIER) revert TierBadgeNotRevocable(badgeId);
 
         bool isSuperAdmin = hasRole(ADMIN_ROLE, msg.sender);
         bool isClubAdminForBadge = badge.clubId != 0 &&
@@ -122,13 +126,29 @@ abstract contract BadgeRegistry is BaseRewardCore {
         if (!isSuperAdmin && !isClubAdminForBadge && !isOriginalIssuer) {
             revert UnauthorizedRevoker(msg.sender, badgeId);
         }
+        if (!isSuperAdmin) {
+            _requireActiveClub(badge.clubId);
+        }
         if (badge.revoked) revert BadgeAlreadyRevoked(badgeId);
 
-        uint256 reasonLen = bytes(reason).length;
+        bytes memory reasonBytes = bytes(reason);
+        uint256 reasonLen = reasonBytes.length;
         if (reasonLen == 0) revert EmptyRevocationReason();
         if (reasonLen > MAX_REVOCATION_REASON_LENGTH) {
             revert ReasonTooLong(reasonLen, MAX_REVOCATION_REASON_LENGTH);
         }
+        bool hasNonSpace;
+        for (uint256 i = 0; i < reasonLen; ) {
+            bytes1 ch = reasonBytes[i];
+            if (ch != 0x20 && ch != 0x09 && ch != 0x0a && ch != 0x0d) {
+                hasNonSpace = true;
+                break;
+            }
+            unchecked {
+                ++i;
+            }
+        }
+        if (!hasNonSpace) revert EmptyRevocationReason();
 
         badge.revoked = true;
         badge.revokedAt = block.timestamp;

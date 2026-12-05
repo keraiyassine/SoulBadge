@@ -53,6 +53,22 @@ abstract contract BaseRewardCore is AccessControl, IRewardSystem {
     }
 
     // =========================================================================
+    // Disable Direct AccessControl Role Mutations (Preserve Club Scope & Sync)
+    // =========================================================================
+
+    function grantRole(bytes32, address) public pure override {
+        revert DirectRoleManagementDisabled();
+    }
+
+    function revokeRole(bytes32, address) public pure override {
+        revert DirectRoleManagementDisabled();
+    }
+
+    function renounceRole(bytes32, address) public pure override {
+        revert DirectRoleManagementDisabled();
+    }
+
+    // =========================================================================
     // Role & Club Queries
     // =========================================================================
 
