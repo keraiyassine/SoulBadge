@@ -409,4 +409,67 @@ describe("Module A — Multi-Club RBAC, Events & Soulbound Points (Member 1)", f
       expect(await contract.getStudentHighestTier(student1.address)).to.equal(TIER.GOLD);
     });
   });
+
+  describe("Security Hardening (AccessControl bypass, paused clubs, self-award)", function () {
+    it("blocks direct AccessControl grantRole, revokeRole, and renounceRole calls", async function () {
+      const { contract, admin, clubAdmin1, issuer1, issuer2, stranger } = await deployWithClubsFixture();
+      const ISSUER_ROLE = await contract.ISSUER_ROLE();
+      const CLUB_ADMIN_ROLE = await contract.CLUB_ADMIN_ROLE();
+
+      // Club Admin 1 cannot sabotage Club 2's issuer via AccessControl.revokeRole
+      await expect(contract.connect(clubAdmin1).revokeRole(ISSUER_ROLE, issuer2.address))
+        .to.be.revertedWithCustomError(contract, "DirectRoleManagementDisabled");
+
+      // Club Admin 1 cannot bypass addIssuer checks via AccessControl.grantRole
+      await expect(contract.connect(clubAdmin1).grantRole(ISSUER_ROLE, stranger.address))
+        .to.be.revertedWithCustomError(contract, "DirectRoleManagementDisabled");
+
+      // Super Admin cannot desync club storage via AccessControl.grantRole
+      await expect(contract.connect(admin).grantRole(CLUB_ADMIN_ROLE, stranger.address))
+        .to.be.revertedWithCustomError(contract, "DirectRoleManagementDisabled");
+
+      // Roles cannot be renounced directly without clearing club mappings
+      await expect(contract.connect(issuer1).renounceRole(ISSUER_ROLE, issuer1.address))
+        .to.be.revertedWithCustomError(contract, "DirectRoleManagementDisabled");
+    });
+
+    it("blocks issuers from awarding points to themselves", async function () {
+      const { contract, issuer1 } = await deployWithClubsFixture();
+      await contract.connect(issuer1).registerEvent("Self Award Attempt", 100);
+
+      await expect(contract.connect(issuer1).awardPoints(issuer1.address, 1))
+        .to.be.revertedWithCustomError(contract, "SelfAwardNotAllowed")
+        .withArgs(issuer1.address);
+
+      await expect(contract.connect(issuer1).batchAwardPoints([issuer1.address], 1))
+        .to.be.revertedWithCustomError(contract, "SelfAwardNotAllowed")
+        .withArgs(issuer1.address);
+    });
+
+    it("prevents paused club admins and issuers from mutating events or issuers, while allowing Super Admin", async function () {
+      const { contract, admin, clubAdmin1, issuer1 } = await deployWithClubsFixture();
+      await contract.connect(issuer1).registerEvent("AI Lab", 50);
+      await contract.connect(admin).setClubActive(1, false);
+
+      await expect(contract.connect(issuer1).setEventActive(1, false))
+        .to.be.revertedWithCustomError(contract, "ClubInactive")
+        .withArgs(1n);
+
+      await expect(contract.connect(clubAdmin1).setEventActive(1, false))
+        .to.be.revertedWithCustomError(contract, "ClubInactive")
+        .withArgs(1n);
+
+      await expect(contract.connect(clubAdmin1).removeIssuer(issuer1.address))
+        .to.be.revertedWithCustomError(contract, "ClubInactive")
+        .withArgs(1n);
+
+      // Super Admin can still close events and remove issuers of a paused club
+      await expect(contract.connect(admin).setEventActive(1, false))
+        .to.emit(contract, "EventStatusUpdated")
+        .withArgs(1n, false, admin.address);
+      await expect(contract.connect(admin).removeIssuer(issuer1.address))
+        .to.emit(contract, "IssuerRemoved")
+        .withArgs(issuer1.address, 1n, admin.address);
+    });
+  });
 });

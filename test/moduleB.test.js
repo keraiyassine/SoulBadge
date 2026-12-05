@@ -312,8 +312,8 @@ describe("Module B — Hashed Badges & Verification (Member 2)", function () {
       expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
     });
 
-    it("lets the badge's Club Admin revoke their own club's badge, and Super Admin revoke any badge", async function () {
-      const { contract, admin, clubAdmin1, issuer, alice, bob, metadataHash } = await issuedWithSecondIssuer();
+    it("lets the badge's Club Admin revoke their own club's badge, and Super Admin revoke any club's event badge", async function () {
+      const { contract, admin, clubAdmin1, issuer2, alice, bob, metadataHash } = await issuedWithSecondIssuer();
 
       // Club Admin 1 revokes Club 1 badge #1
       await expect(contract.connect(clubAdmin1).revokeBadge(1, "Club lead correction"))
@@ -321,18 +321,16 @@ describe("Module B — Hashed Badges & Verification (Member 2)", function () {
         .withArgs(1n, alice.address, clubAdmin1.address, "Club lead correction", (t) => t > 0n);
       expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
 
-      // Award 200 pts -> mints global Bronze tier badge (#2, clubId = 0)
-      await contract.connect(issuer).awardPoints(bob.address, 2);
-      const tierBadge = (await contract.getStudentBadges(bob.address))[0];
-      expect(tierBadge.clubId).to.equal(0n);
+      // Club 2 issuer issues a certificate for Club 2 event (#3)
+      await contract.connect(issuer2).registerEvent("CyberSec CTF", 50); // eventId 3
+      const club2Cert = newCert(3, "S2026002", "Bob Haddad").metadataHash;
+      await contract.connect(issuer2).issueBadge(bob.address, 3, club2Cert); // badgeId 2
 
-      // Club Admin cannot revoke global tier badge, but Super Admin CAN
-      await expect(contract.connect(clubAdmin1).revokeBadge(tierBadge.badgeId, "not club"))
-        .to.be.revertedWithCustomError(contract, "UnauthorizedRevoker");
-
-      await expect(contract.connect(admin).revokeBadge(tierBadge.badgeId, "Super admin audit"))
+      // Super Admin can revoke any club's event certificate
+      await expect(contract.connect(admin).revokeBadge(2, "Super admin audit"))
         .to.emit(contract, "BadgeRevoked")
-        .withArgs(tierBadge.badgeId, bob.address, admin.address, "Super admin audit", (t) => t > 0n);
+        .withArgs(2n, bob.address, admin.address, "Super admin audit", (t) => t > 0n);
+      expect(await contract.verifyBadgeHash(2, club2Cert)).to.equal(false);
     });
 
     it("blocks outsiders, other clubs' admins/issuers, and removed original issuers from revoking", async function () {
@@ -407,6 +405,53 @@ describe("Module B — Hashed Badges & Verification (Member 2)", function () {
       expect(await contract.hasEventBadge(1, alice.address)).to.equal(true);
       expect(await contract.verifyBadgeHash(1, metadataHash)).to.equal(false);
       expect(await contract.verifyBadgeHash(2, corrected)).to.equal(true);
+    });
+
+    it("rejects whitespace-only revocation reasons and self-issued badges", async function () {
+      const { contract, issuer } = await issuedWithSecondIssuer();
+
+      await expect(contract.connect(issuer).revokeBadge(1, "   \t\n "))
+        .to.be.revertedWithCustomError(contract, "EmptyRevocationReason");
+
+      await expect(contract.connect(issuer).issueBadge(issuer.address, 1, newCert(1).metadataHash))
+        .to.be.revertedWithCustomError(contract, "SelfAwardNotAllowed")
+        .withArgs(issuer.address);
+    });
+
+    it("blocks paused club admins and issuers from revoking badges, while Super Admin can", async function () {
+      const { contract, admin, clubAdmin1, issuer } = await issuedWithSecondIssuer();
+      await contract.connect(admin).setClubActive(1, false);
+
+      await expect(contract.connect(issuer).revokeBadge(1, "issuer while paused"))
+        .to.be.revertedWithCustomError(contract, "ClubInactive")
+        .withArgs(1n);
+
+      await expect(contract.connect(clubAdmin1).revokeBadge(1, "club admin while paused"))
+        .to.be.revertedWithCustomError(contract, "ClubInactive")
+        .withArgs(1n);
+
+      await expect(contract.connect(admin).revokeBadge(1, "super admin cleanup"))
+        .to.emit(contract, "BadgeRevoked");
+    });
+
+    it("rejects revoking global milestone tier badges even by Super Admin", async function () {
+      const { contract, admin, clubAdmin1, issuer, bob } = await issuedWithSecondIssuer();
+
+      // Award 200 pts -> Bronze tier badge minted
+      await contract.connect(issuer).awardPoints(bob.address, 2);
+      const tierBadge = (await contract.getStudentBadges(bob.address))[0];
+      expect(tierBadge.kind).to.equal(BadgeKind.TIER);
+
+      await expect(contract.connect(admin).revokeBadge(tierBadge.badgeId, "Cannot revoke tier"))
+        .to.be.revertedWithCustomError(contract, "TierBadgeNotRevocable")
+        .withArgs(tierBadge.badgeId);
+
+      await expect(contract.connect(clubAdmin1).revokeBadge(tierBadge.badgeId, "Cannot revoke tier"))
+        .to.be.revertedWithCustomError(contract, "TierBadgeNotRevocable")
+        .withArgs(tierBadge.badgeId);
+
+      expect(await contract.isBadgeRevoked(tierBadge.badgeId)).to.equal(false);
+      expect(await contract.hasEarnedTier(bob.address, Tier.BRONZE)).to.equal(true);
     });
   });
 });
