@@ -4,7 +4,7 @@ import { useWeb3 } from "../../context/Web3Context.jsx";
 import { formatContractError } from "../../utils/contractErrors.js";
 import { Address, Note, Panel, Spinner } from "../../components/ui.jsx";
 import { certificateFileName, createCertificate, downloadFile } from "../moduleB/certificate.js";
-import { badgeIdsFromReceipt, saveCertificates } from "../moduleB/badgeUtils.js";
+import { badgeIdsFromReceipt } from "../moduleB/badgeUtils.js";
 import { TEMPLATE_CSV, chunk, readAttendees } from "./csv.js";
 
 function zipCertificates(eventId, certs) {
@@ -105,7 +105,6 @@ export default function BatchUploader({ events, clubs = [], onRefresh }) {
     } catch (err) {
       setNote({ type: "error", text: formatContractError(err, writeContract) });
     } finally {
-      saveCertificates(certs);
       setIssued(certs);
       setPending(false);
       setVersion((v) => v + 1);

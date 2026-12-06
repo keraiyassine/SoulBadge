@@ -1,10 +1,10 @@
 import React, { useEffect, useState } from "react";
 import QRCode from "qrcode";
-import { Download, ExternalLink, QrCode } from "lucide-react";
+import { ExternalLink, QrCode } from "lucide-react";
 import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Modal, Panel } from "../../components/ui.jsx";
-import { downloadCertificate, downloadFile, verificationLink } from "./certificate.js";
-import { badgeTitle, clubLabel, formatDate, loadCertificates, toBadge } from "./badgeUtils.js";
+import { downloadFile, verificationLink } from "./certificate.js";
+import { badgeTitle, clubLabel, formatDate, toBadge } from "./badgeUtils.js";
 
 export function Medal({ badge, eventsById }) {
   const label = badge.isTier ? "" : (eventsById?.[badge.eventId]?.name || "E").slice(0, 1).toUpperCase();
@@ -35,7 +35,6 @@ export default function BadgeGallery({ events = [], clubs = [], refreshKey }) {
   const [qrFor, setQrFor] = useState(null);
   const eventsById = Object.fromEntries(events.map((e) => [e.eventId, e]));
   const clubsById = Object.fromEntries(clubs.map((c) => [c.clubId, c]));
-  const certs = loadCertificates();
 
   useEffect(() => {
     let alive = true;
@@ -68,11 +67,6 @@ export default function BadgeGallery({ events = [], clubs = [], refreshKey }) {
                 </div>
               </div>
               <div className="item-side">
-                {certs[b.badgeId] && (
-                  <button className="icon-btn" title="Download certificate file" onClick={() => downloadCertificate(certs[b.badgeId])}>
-                    <Download size={16} />
-                  </button>
-                )}
                 <button className="icon-btn" title="Show QR code" onClick={() => setQrFor(b)}><QrCode size={16} /></button>
                 <a className="icon-btn" title="Open verification page" href={verificationLink(b.badgeId)} target="_blank" rel="noreferrer">
                   <ExternalLink size={16} />
