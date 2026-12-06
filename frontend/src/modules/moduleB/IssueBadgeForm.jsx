@@ -3,7 +3,7 @@ import { ethers } from "ethers";
 import { useWeb3 } from "../../context/Web3Context.jsx";
 import { Panel, Spinner, useTx } from "../../components/ui.jsx";
 import { createCertificate, downloadCertificate } from "./certificate.js";
-import { badgeIdsFromReceipt, saveCertificates } from "./badgeUtils.js";
+import { badgeIdsFromReceipt } from "./badgeUtils.js";
 
 const EMPTY = { wallet: "", studentId: "", fullName: "", eventId: "" };
 
@@ -36,7 +36,6 @@ export default function IssueBadgeForm({ events, clubs = [], onRefresh }) {
     run((c) => c.issueBadge(wallet, BigInt(form.eventId), metadataHash), (receipt, c) => {
       const [badgeId] = badgeIdsFromReceipt(receipt, c);
       const cert = { ...certificate, badgeId, contract: contractAddress, chainId: expectedChainId };
-      saveCertificates([cert]);
       downloadCertificate(cert);
       setLast(cert);
       setForm(EMPTY);

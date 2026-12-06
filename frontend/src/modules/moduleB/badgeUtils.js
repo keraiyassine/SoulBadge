@@ -37,19 +37,3 @@ export function badgeIdsFromReceipt(receipt, contract) {
     .filter((e) => e?.name === "BadgeIssued")
     .map((e) => Number(e.args.badgeId));
 }
-
-const STORE_KEY = "soulbadge.certificates";
-
-export function loadCertificates() {
-  try {
-    return JSON.parse(localStorage.getItem(STORE_KEY) || "{}");
-  } catch {
-    return {};
-  }
-}
-
-export function saveCertificates(certs) {
-  const all = loadCertificates();
-  for (const c of certs) all[c.badgeId] = c;
-  localStorage.setItem(STORE_KEY, JSON.stringify(all));
-}
